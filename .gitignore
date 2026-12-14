@@ -22,6 +22,8 @@ build/
 # === Internal BRAVO Knowledge Base, Skills, Scripts & Evals ===
 knowledge_base/
 skills/bravo/
+INSTRUCTIONS.md
+synonyms.yaml
 scripts/layout_zip_tool.py
 tests/test_search_eval.py
 *bravo*

@@ -25,6 +25,11 @@ def compute_dir_hash(directory: Path) -> str:
         if sub_path.is_dir():
             md_files.extend(sub_path.rglob("*.md"))
 
+    for extra_name in ("synonyms.yaml", "INSTRUCTIONS.md"):
+        extra_path = directory / extra_name
+        if extra_path.is_file():
+            md_files.append(extra_path)
+
     entries: list[tuple[str, int, int]] = []
     for file_path in md_files:
         try:

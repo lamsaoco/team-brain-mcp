@@ -3,9 +3,10 @@
 ← [Quay lại README chính](../README.md)
 
 - [1. Quy chuẩn tổ chức dữ liệu & viết tài liệu Markdown (`knowledge_base/` & `skills/`)](#1-quy-chuẩn-tổ-chức-dữ-liệu--viết-tài-liệu-markdown-knowledge_base--skills)
-- [2. Tài liệu chi tiết 12 MCP Tools, Prompt & Resource](#2-tài-liệu-chi-tiết-12-mcp-tools-prompt--resource)
-- [3. Biến môi trường & Các kịch bản triển khai nâng cao](#3-biến-môi-trường--các-kịch-bản-triển-khai-nâng-cao)
-- [4. Kiểm thử & Xử lý sự cố (Troubleshooting)](#4-kiểm-thử--xử-lý-sự-cố-troubleshooting)
+- [2. Tùy biến Hành vi AI bằng `INSTRUCTIONS.md` & Từ đồng nghĩa `synonyms.yaml`](#2-tùy-biến-hành-vi-ai-bằng-instructionsmd--từ-đồng-nghĩa-synonymsyaml)
+- [3. Tài liệu chi tiết 12 MCP Tools, Prompt & Resource](#3-tài-liệu-chi-tiết-12-mcp-tools-prompt--resource)
+- [4. Biến môi trường & Các kịch bản triển khai nâng cao](#4-biến-môi-trường--các-kịch-bản-triển-khai-nâng-cao)
+- [5. Kiểm thử & Xử lý sự cố (Troubleshooting)](#5-kiểm-thử--xử-lý-sự-cố-troubleshooting)
 
 ---
 
@@ -80,7 +81,69 @@ SELECT 1;
 
 ---
 
-## 2. Tài liệu chi tiết 12 MCP Tools, Prompt & Resource
+## 2. Tùy biến Hành vi AI bằng `INSTRUCTIONS.md` & Từ đồng nghĩa `synonyms.yaml`
+
+Để 1 khung `team-brain-mcp` duy nhất trên GitHub có thể phục vụ **mọi team/lĩnh vực** (ERP, Web/Mobile, QA, HR, Tài chính...) mà không cần sửa code Python, server hỗ trợ 2 file cấu hình tùy chọn đặt ngay tại thư mục dữ liệu `<KB_DATA_DIR>` (cả 2 đều nằm trong `.gitignore` nên không bị đẩy lên GitHub công khai):
+
+```text
+<KB_DATA_DIR>/
+├── INSTRUCTIONS.md        # (Tùy chọn) Luật bắt buộc nạp vào system prompt của AI Agent
+├── synonyms.yaml          # (Tùy chọn) Từ điển từ đồng nghĩa / từ lóng riêng của team
+├── knowledge_base/
+└── skills/
+```
+
+### 2.1. Hướng dẫn sử dụng `INSTRUCTIONS.md`
+
+**`INSTRUCTIONS.md` là gì?**
+Khi AI Client (Antigravity / Claude Code / Cursor) kết nối tới `team-brain-mcp`, nội dung file này được gửi trực tiếp trong trường `instructions` của giao thức MCP và **nạp thẳng vào System Prompt đầu mỗi phiên chat** — ngay cả khi AI chưa gọi tool nào.
+
+**Thứ tự ưu tiên nạp:**
+1. File chỉ định bởi biến môi trường `KB_INSTRUCTIONS_FILE` (nếu có).
+2. File `<KB_DATA_DIR>/INSTRUCTIONS.md` (nếu tồn tại và không rỗng — lệnh `team-brain-mcp init` tự tạo sẵn 1 bản mẫu).
+3. Nếu không có cả hai → dùng `DEFAULT_SERVER_INSTRUCTIONS` trung lập tích hợp sẵn trong `server.py`.
+
+**Nguyên tắc viết `INSTRUCTIONS.md` hiệu quả:**
+1. **Giữ ngắn gọn (~800–1.500 ký tự):** Vì nội dung này nằm trong system prompt ở *mọi* phiên hội thoại, viết dài sẽ tốn token không cần thiết.
+2. **Viết theo mệnh lệnh rõ ràng (`MANDATORY` / `BẮT BUỘC`):** Chỉ rõ *trước khi làm việc gì* thì phải gọi `get_skill` hoặc `search_knowledge`.
+3. **Kèm 1 dòng "Bản đồ Skill" (`Skill map`):** Ánh xạ ngắn dạng `loại việc -> tên-file-skill` để AI nhận diện tức thì khi nào cần gọi skill nào (đặc biệt hữu ích khi team có >5 skill).
+4. **Sau khi sửa `INSTRUCTIONS.md`:** Reload MCP (hoặc khởi động lại phiên chat) để AI Client nhận system prompt mới.
+
+**Mẫu `INSTRUCTIONS.md` tham khảo (cho bất kỳ dự án nào):**
+```markdown
+TeamBrain = kho tri thức & bộ quy trình (skills) đã kiểm chứng của dự án <TÊN_DỰ_ÁN>. Luôn ưu tiên tra cứu tại đây trước khi đoán.
+BẮT BUỘC:
+1. Trước mọi tác vụ chuyên môn (viết/review code, thiết kế DB/API, tạo test case, đóng gói release), gọi `get_skill(task="<mô tả ngắn>")` và tuân thủ đúng checklist trả về. Báo cho người dùng biết đang áp dụng skill nào.
+2. Trước khi trả lời về kiến trúc, bảng/API, quy ước hay luồng nghiệp vụ nội bộ, gọi `search_knowledge` → `get_chunk` / `get_related`; lấy code mẫu qua `search_code_examples`.
+3. Chỉ sau khi tra cứu TeamBrain mới đối chiếu trên DB/hệ thống sống.
+4. Nếu kết quả tìm kiếm trả về `recommended_skill`, nạp ngay bằng `get_skill` trước khi tiếp tục.
+
+Skill map:
+thiết kế kiến trúc -> solution-architect | viết/review code -> code-reviewer | kiểm thử -> qa-selftest | triển khai release -> release-packager
+```
+
+*(Mẹo: Bạn có thể dùng **Prompt 6** trong [docs/prompts.md](prompts.md) để AI tự quét thư mục `skills/` của bạn và viết luôn file `INSTRUCTIONS.md` chuẩn!)*
+
+### 2.2. Hướng dẫn cấu hình từ đồng nghĩa riêng bằng `synonyms.yaml`
+
+Đặt file `<KB_DATA_DIR>/synonyms.yaml` để dạy thêm từ viết tắt, tên gọi nội bộ hoặc từ lóng của ngành bạn cho bộ tìm kiếm FTS5 (tự động gộp vào bộ từ điển mặc định và tự nạp lại trong vòng `15s` khi sửa file):
+
+```yaml
+# Mở rộng theo cụm từ (khớp khi cụm từ xuất hiện trong câu hỏi)
+phrases:
+  "chot so": ["khoa so", "period_closing"]
+  "len don": ["sales_order", "tao don hang"]
+
+# Mở rộng theo từ đơn (nằm chung 1 nhóm OR khi tìm kiếm)
+tokens:
+  kh: ["customer", "khachhang"]
+  ncc: ["vendor", "supplier"]
+  hd: ["invoice", "hoadon"]
+```
+
+---
+
+## 3. Tài liệu chi tiết 12 MCP Tools, Prompt & Resource
 
 ### Nhóm 1: Tra cứu Tri thức, Skill & Đồ thị (7 Tools)
 
@@ -98,9 +161,10 @@ SELECT 1;
 - Prompt `apply_skill(task)`: trong Claude Code gõ `/mcp__team-brain-mcp__apply_skill <mô tả việc>` để nạp skill khớp nhất vào hội thoại.
 - Resource `skill://{name}` và `teambrain://skills`: gắn bằng `@` trong client hỗ trợ MCP Resources.
 
-### Nhóm 2: Layout Tools (5 Tools — chuyên dụng BRAVO 10R2)
+### Nhóm 2: Layout Tools (5 Tools — tùy chọn, chuyên dụng BRAVO 10R2)
 
-Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi file):
+Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi file).
+- **Cơ chế tự bật/tắt:** Khi khởi chạy server (`team-brain-mcp`), 5 tool này **chỉ tự động hiển thị nếu phát hiện thư mục `layouts_xml/`** trong `<KB_DATA_DIR>` (hoặc khi bật tường minh bằng `--enable-layout-tools` / `ENABLE_LAYOUT_TOOLS=1`). Các team không dùng BRAVO sẽ chỉ thấy 7 tool lõi gọn sạch; có thể tắt cưỡng bức bằng `--disable-layout-tools` / `ENABLE_LAYOUT_TOOLS=0`.
 
 | Tool | Tham số | Công dụng & Lưu ý sử dụng |
 |---|---|---|
@@ -112,13 +176,15 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
 
 ---
 
-## 3. Biến môi trường & Các kịch bản triển khai nâng cao
+## 4. Biến môi trường & Các kịch bản triển khai nâng cao
 
-### 3.1. Bảng biến môi trường đầy đủ
+### 4.1. Bảng biến môi trường đầy đủ
 
 | Biến môi trường | Mặc định | Mô tả |
 |---|---|---|
 | `KB_DATA_DIR` | Thư mục gốc hoặc `CWD` | Đường dẫn chứa `knowledge_base/` và `skills/` (hỗ trợ cả đường dẫn local lẫn UNC LAN như `\\server\Share\team-brain`). |
+| `KB_INSTRUCTIONS_FILE` | `<KB_DATA_DIR>/INSTRUCTIONS.md` | Đường dẫn file Markdown chứa `instructions` tùy biến nạp vào system prompt của AI Client. |
+| `ENABLE_LAYOUT_TOOLS` | *(tự động theo `layouts_xml/`)* | Đặt `1`/`true` để luôn bật 5 tool Layout BRAVO, `0`/`false` để ẩn (chỉ giữ 7 tool lõi). |
 | `KB_DB_PATH` | `<KB_DATA_DIR>/.cache/team_brain.db` | Đường dẫn file SQLite vật lý. Đặt `:memory:` nếu chỉ muốn chạy trên RAM. |
 | `KB_REPO_URL` | `""` *(tắt)* | URL kho Git private nội bộ chứa KB + Skills (chỉ dùng khi không đặt `KB_DATA_DIR`). |
 | `KB_CACHE_DIR` | `~/.cache/team-brain-mcp` | Thư mục clone cache khi dùng chế độ `KB_REPO_URL`. |
@@ -130,7 +196,7 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
 | `LAYOUTS_XML_DIR` | `<KB_DATA_DIR>/layouts_xml` | Thư mục bản xuất layout cho `find_layout_examples`. |
 | `KB_USAGE_LOG` | `<thư mục DB>/usage_log.jsonl` | Nhật ký gọi tool (đặt `0` để tắt; không ghi nội dung tài liệu). |
 
-### 3.2. Các kịch bản cấu hình JSON nâng cao
+### 4.2. Các kịch bản cấu hình JSON nâng cao
 
 - **Chạy nhiều "bộ não" song song cho nhiều dự án:**
   ```json
@@ -176,7 +242,7 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
 
 ---
 
-## 4. Kiểm thử & Xử lý sự cố (Troubleshooting)
+## 5. Kiểm thử & Xử lý sự cố (Troubleshooting)
 
 ### Chạy bộ kiểm thử
 ```powershell

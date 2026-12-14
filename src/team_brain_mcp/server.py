@@ -27,20 +27,91 @@ from team_brain_mcp.indexer import Indexer
 from team_brain_mcp.sync import get_default_syncer, reset_default_syncer
 
 # Loaded into the agent's system prompt on every session, even when tools are deferred.
-# Keep it imperative and short (~1.5k chars); update the skill map when skills are added.
-SERVER_INSTRUCTIONS = """\
-TeamBrain = the team's verified knowledge base and skills for BRAVO 10R2 (PostgreSQL, Layout XML, Wizard, vouchers, tax). Prefer it over memory or guesses.
+# Override per-team by placing an INSTRUCTIONS.md file in your KB_DATA_DIR (or KB_INSTRUCTIONS_FILE).
+DEFAULT_SERVER_INSTRUCTIONS = """\
+TeamBrain = the team's verified internal knowledge base and skills. Prefer it over memory or guesses.
 MANDATORY:
-1. Before ANY BRAVO 10R2 work (write/review SQL or PL/pgSQL, table/view/partition DDL, Layout XML, Wizard, report, test data, test report, release scripts, solution plan) call get_skill(task="<one-line task>") and follow the returned skill. Tell the user which skill you applied.
-2. Before answering about BRAVO tables, columns, views, procedures, layouts or business rules, call search_knowledge, then get_chunk / read_document; SQL or XML snippets via search_code_examples; linked docs via get_related.
-3. Only after that, verify against the live database or other tools.
-4. When you confirm new knowledge, apply skill bravo-kb-curator.
-5. If a result carries recommended_skill, load it with get_skill before continuing.
-6. Layout work: use the tools, do not hand-write unzip/zip/INSERT code. layout_decode (read b00layoutdata), layout_lint (after every edit), layout_encode, gen_registration_sql (new command + new layouts, UP/REVERT), find_layout_examples (real patterns from ~2,700 live layouts).
-Skill map (get_skill also picks automatically):
-plan/impact analysis -> bravo-solution-architect | write/review SQL -> bravo-sql-coder-reviewer | table/column/view/partition -> bravo-schema-partition-builder | layout XML -> bravo-layout-xml-roundtrip | wizard -> bravo-wizard-builder | report REP*/refcursor -> bravo-report-builder | USPCaller (Mode=UspCaller) -> bravo-uspcaller-builder | Explorer/Editor screen -> bravo-explorer-editor-builder | register command/menu/layout -> bravo-function-registration | test data -> bravo-testdata-generator | self-test on read-only DB -> bravo-pg-readonly-simulator | debug/slow query -> bravo-pg-debugger | compare with DB before overwrite -> bravo-schema-diff-auditor | release packaging -> bravo-upgrade-script-packager | test result report -> bravo-test-delivery-format"""
+1. Before starting any domain/project task (writing/reviewing code, schema/DDL, specs, configs, test plans, release steps) call get_skill(task="<one-line task>") and follow the returned skill. Tell the user which skill you applied.
+2. Before answering about internal architecture, rules, schemas, APIs or workflows, call search_knowledge, then get_chunk / read_document; code snippets via search_code_examples; linked docs via get_related.
+3. Only after checking TeamBrain, verify against live systems or other tools.
+4. If a search result carries recommended_skill, load it with get_skill before continuing."""
+
+SERVER_INSTRUCTIONS = DEFAULT_SERVER_INSTRUCTIONS
+
+_LAYOUT_TOOL_NAMES = (
+    "layout_decode",
+    "layout_encode",
+    "layout_lint",
+    "gen_registration_sql",
+    "find_layout_examples",
+)
 
 mcp = MCPServer(name="TeamBrainMCP", instructions=SERVER_INSTRUCTIONS)
+
+
+def load_server_instructions(data_dir: Path | None = None) -> str:
+    """Load custom instructions from KB_INSTRUCTIONS_FILE or <data_dir>/INSTRUCTIONS.md, else default."""
+    env_file = os.environ.get("KB_INSTRUCTIONS_FILE", "").strip()
+    candidates: list[Path] = []
+    if env_file:
+        candidates.append(Path(env_file).expanduser().resolve())
+    if data_dir is not None:
+        candidates.append(data_dir / "INSTRUCTIONS.md")
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                text = cand.read_text(encoding="utf-8-sig", errors="replace").strip()
+                if text:
+                    return text
+            except OSError:
+                pass
+    return DEFAULT_SERVER_INSTRUCTIONS
+
+
+def _apply_server_instructions(data_dir: Path | None) -> str:
+    """Update the active MCPServer instructions from <data_dir>/INSTRUCTIONS.md if present."""
+    global SERVER_INSTRUCTIONS
+    text = load_server_instructions(data_dir)
+    SERVER_INSTRUCTIONS = text
+    for backing_attr in ("_lowlevel_server", "_mcp_server"):
+        backing = getattr(mcp, backing_attr, None)
+        if backing is not None and hasattr(backing, "instructions"):
+            backing.instructions = text
+    return text
+
+
+def _should_enable_layout_tools(
+    active_dir: Path,
+    enable_flag: bool = False,
+    disable_flag: bool = False,
+) -> bool:
+    """Decide whether optional BRAVO layout tools should stay exposed on this server."""
+    if disable_flag:
+        return False
+    if enable_flag:
+        return True
+    raw_env = os.environ.get("ENABLE_LAYOUT_TOOLS", "").strip().lower()
+    if raw_env in _FALSY:
+        return False
+    if raw_env in {"1", "on", "true", "yes"}:
+        return True
+    return layout_tools.resolve_layouts_dir([active_dir]) is not None
+
+
+def _configure_layout_tools(
+    active_dir: Path,
+    enable_flag: bool = False,
+    disable_flag: bool = False,
+) -> bool:
+    """Hide the 5 BRAVO layout tools when disabled or when no layouts_xml/ export is present."""
+    enabled = _should_enable_layout_tools(active_dir, enable_flag=enable_flag, disable_flag=disable_flag)
+    if not enabled and hasattr(mcp, "remove_tool"):
+        for tool_name in _LAYOUT_TOOL_NAMES:
+            try:
+                mcp.remove_tool(tool_name)
+            except Exception:
+                pass
+    return enabled
 
 _indexer: Indexer | None = None
 _index_lock = threading.Lock()
@@ -208,10 +279,9 @@ def _recommend_skill(idx: Indexer, query: str) -> dict[str, str] | None:
 def get_skill(task: str) -> str:
     """Pick the team skill that fits a task and return its full step-by-step instructions.
 
-    Use this BEFORE starting any BRAVO 10R2 task: writing or reviewing SQL/PL/pgSQL, creating
-    tables/views/partitions, editing Layout XML, building a Wizard or report, generating test data,
-    reporting test results, packaging release scripts, or planning a solution. Follow the returned
-    skill. Pass an exact skill name (e.g. 'bravo-wizard-builder') to load that skill directly.
+    Use this BEFORE starting any domain or project task (writing/reviewing code, schema/DDL,
+    building screens or reports, generating test data, debugging, or packaging releases). Follow
+    the returned skill. Pass an exact skill name (e.g. 'example_skill') to load it directly.
 
     Args:
         task: One-line description of what you are about to do (Vietnamese or English),
@@ -295,13 +365,12 @@ def search_knowledge(
     tag: str | None = None,
     limit: int = 5,
 ) -> str:
-    """Search the team knowledge base and skills; use FIRST for any BRAVO 10R2 question.
+    """Search the team knowledge base and skills; use FIRST for any internal project question.
 
-    Use before answering or coding anything about BRAVO tables, columns, views, stored
-    procedures, triggers, partitions, Layout XML, wizards, vouchers, tax rules or project
-    conventions. Accepts Vietnamese with or without accents (e.g. 'quy tac partition').
-    Then read full sections with get_chunk or linked docs with get_related. When the result
-    contains recommended_skill, load it with get_skill before continuing.
+    Use before answering or coding anything about internal architecture, tables, views, APIs,
+    workflows, layouts, testing or project conventions. Accepts Vietnamese with or without
+    accents (e.g. 'quy tac partition'). Then read full sections with get_chunk or linked docs
+    with get_related. When the result contains recommended_skill, load it with get_skill.
 
     Args:
         query: Search keywords or technical terms.
@@ -353,14 +422,13 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
 
 @mcp.tool()
 def search_code_examples(query: str, lang: str | None = None, limit: int = 5) -> str:
-    """Find verified SQL, XML, PowerShell or Python snippets from the team knowledge base.
+    """Find verified SQL, XML, PowerShell, Python or other code snippets from the team KB.
 
-    Use before writing BRAVO SQL/PLpgSQL, Layout XML tags, evaluators or CLI commands, to copy
-    the team's proven pattern instead of inventing one. When the result contains
-    recommended_skill, load it with get_skill before continuing.
+    Use before writing code, configs or CLI commands to copy the team's proven pattern instead
+    of inventing one. When the result contains recommended_skill, load it with get_skill.
 
     Args:
-        query: Technical identifiers or keywords (e.g. 'CREATE TEMP TABLE', 'my.context_info').
+        query: Technical identifiers or keywords (e.g. 'CREATE TEMP TABLE', 'SELECT').
         lang: Optional language filter ('sql', 'xml', 'powershell', 'python').
         limit: Maximum number of code snippets to return (1-20).
     """
@@ -641,7 +709,7 @@ def apply_skill_prompt(task: str) -> str:
 @mcp.resource(
     "skill://{name}",
     name="skill",
-    description="Full Markdown of a team skill by name, e.g. skill://bravo-wizard-builder.",
+    description="Full Markdown of a team skill by name, e.g. skill://example_skill.",
     mime_type="text/markdown",
 )
 def skill_resource(name: str) -> str:
@@ -715,6 +783,15 @@ Khi nhận yêu cầu thuộc phạm vi skill này, AI Agent cần thực hiện
 """
 
 
+_STARTER_INSTRUCTIONS = """\
+TeamBrain = kho tri thức và bộ quy trình (skills) nội bộ đã được kiểm chứng của team. Luôn ưu tiên tra cứu tại đây trước khi đoán.
+BẮT BUỘC:
+1. Trước khi thực hiện tác vụ chuyên môn (viết/review code, thiết kế, kiểm thử, triển khai), gọi get_skill(task="<mô tả ngắn>") và làm theo hướng dẫn trả về.
+2. Trước khi trả lời về kiến trúc, quy chuẩn, nghiệp vụ nội bộ, gọi search_knowledge → get_chunk / get_related (và search_code_examples nếu cần code mẫu).
+3. Nếu kết quả tìm kiếm có recommended_skill, nạp skill đó bằng get_skill trước khi tiếp tục.
+"""
+
+
 def _detect_lan_ip() -> str:
     """Detect the primary LAN IPv4 address using stdlib socket (cross-platform)."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -748,6 +825,11 @@ def init_workspace(target_dir: Path, repo_url: str = DEFAULT_REPO_URL) -> dict[s
         starter_skill = skills_dir / "example_skill.md"
         starter_skill.write_text(_STARTER_SKILL_DOC, encoding="utf-8")
         created.append("skills/example_skill.md")
+
+    instructions_file = target / "INSTRUCTIONS.md"
+    if not instructions_file.exists():
+        instructions_file.write_text(_STARTER_INSTRUCTIONS, encoding="utf-8")
+        created.append("INSTRUCTIONS.md")
 
     data_path_str = target.as_posix()
     mcp_config = {
@@ -847,6 +929,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=float(os.environ.get("KB_SYNC_INTERVAL", "15")),
         help="Background sync interval in seconds (0 disables background thread; default: 15).",
     )
+    parser.add_argument(
+        "--enable-layout-tools",
+        action="store_true",
+        help="Force-enable the 5 optional BRAVO XML layout tools.",
+    )
+    parser.add_argument(
+        "--disable-layout-tools",
+        action="store_true",
+        help="Force-disable the 5 optional BRAVO XML layout tools (expose only the 7 core tools).",
+    )
     return parser.parse_args(argv)
 
 
@@ -869,8 +961,14 @@ def main(argv: list[str] | None = None) -> None:
         os.environ["KB_DB_PATH"] = args.db_path
 
     _ensure_fresh_index(force=True)
+    active_dir = get_default_syncer().active_dir
+    _apply_server_instructions(active_dir)
+    _configure_layout_tools(
+        active_dir,
+        enable_flag=args.enable_layout_tools,
+        disable_flag=args.disable_layout_tools,
+    )
     if _indexer is not None and not _indexer.list_catalog():
-        active_dir = get_default_syncer().active_dir
         print(
             f"[team-brain-mcp] No Markdown files found in '{active_dir}'. "
             "Pass --data-dir <folder> (or KB_DATA_DIR / KB_REPO_URL), "

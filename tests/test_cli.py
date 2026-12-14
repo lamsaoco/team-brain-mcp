@@ -17,10 +17,16 @@ def test_init_workspace_creates_starter_templates_and_is_idempotent(tmp_path: Pa
     res = server.init_workspace(tmp_path)
     kb_file = tmp_path / "knowledge_base" / "getting_started.md"
     skill_file = tmp_path / "skills" / "example_skill.md"
+    inst_file = tmp_path / "INSTRUCTIONS.md"
 
     assert kb_file.is_file()
     assert skill_file.is_file()
-    assert set(res["created"]) == {"knowledge_base/getting_started.md", "skills/example_skill.md"}
+    assert inst_file.is_file()
+    assert set(res["created"]) == {
+        "knowledge_base/getting_started.md",
+        "skills/example_skill.md",
+        "INSTRUCTIONS.md",
+    }
     assert res["mcp_config"]["mcpServers"]["team-brain-mcp"]["command"] == "uvx"
 
     # Verify the generated starter docs index cleanly with GraphRAG & Skill routing.
@@ -81,3 +87,54 @@ def test_syncer_falls_back_to_cwd_when_package_dir_has_no_data(
     active_dir, changed = syncer.sync(force=True)
     assert active_dir == user_kb_dir.resolve()
     assert changed is True
+
+
+def test_load_and_apply_custom_instructions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KB_INSTRUCTIONS_FILE", raising=False)
+    assert "BRAVO" not in server.DEFAULT_SERVER_INSTRUCTIONS
+    assert server.load_server_instructions(tmp_path) == server.DEFAULT_SERVER_INSTRUCTIONS
+
+    custom_file = tmp_path / "INSTRUCTIONS.md"
+    custom_file.write_text("Custom Team Rules: always check docs first.", encoding="utf-8")
+    loaded = server.load_server_instructions(tmp_path)
+    assert loaded == "Custom Team Rules: always check docs first."
+
+    env_file = tmp_path / "override.md"
+    env_file.write_text("Env Override Instructions", encoding="utf-8")
+    monkeypatch.setenv("KB_INSTRUCTIONS_FILE", str(env_file))
+    assert server.load_server_instructions(tmp_path) == "Env Override Instructions"
+
+
+def test_custom_synonyms_yaml_improves_search(tmp_path: Path) -> None:
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir(parents=True)
+    (kb / "billing.md").write_text(
+        "---\ntitle: Invoice Policy\nsummary: Rules for customer billing\n---\n\n# Invoice Policy\n\n## Rules\nIssue invoices after payment.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "synonyms.yaml").write_text(
+        'phrases:\n  "xuat bill": ["invoice"]\ntokens:\n  kh: ["customer"]\n',
+        encoding="utf-8",
+    )
+
+    idx = Indexer(":memory:")
+    idx.rebuild(tmp_path)
+    hits = idx.search_chunks("xuat bill cho kh", limit=3)
+    assert hits and hits[0]["doc_id"] == "knowledge_base/billing.md"
+    idx.close()
+
+
+def test_should_enable_layout_tools_auto_and_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENABLE_LAYOUT_TOOLS", raising=False)
+    monkeypatch.delenv("LAYOUTS_XML_DIR", raising=False)
+    monkeypatch.setattr(server.layout_tools, "resolve_layouts_dir", lambda extra=None: None)
+
+    assert server._should_enable_layout_tools(tmp_path) is False
+    assert server._should_enable_layout_tools(tmp_path, enable_flag=True) is True
+
+    monkeypatch.setenv("ENABLE_LAYOUT_TOOLS", "1")
+    assert server._should_enable_layout_tools(tmp_path) is True
+    assert server._should_enable_layout_tools(tmp_path, disable_flag=True) is False
+
+    monkeypatch.setenv("ENABLE_LAYOUT_TOOLS", "0")
+    assert server._should_enable_layout_tools(tmp_path) is False

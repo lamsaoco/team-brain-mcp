@@ -250,13 +250,19 @@ def _is_technical_token(raw_tok: str) -> bool:
     return False
 
 
-def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]], list[str]]:
+def _build_query_plan(
+    query: str,
+    phrase_synonyms: dict[str, list[str]] | None = None,
+    token_synonyms: dict[str, list[str]] | None = None,
+) -> tuple[str, str, list[tuple[list[str], bool]], list[str]]:
     """Build FTS5 AND/OR queries, concept groups, and bigrams for coverage reranking.
 
     Returns:
         (and_query, or_query, concept_groups, bigrams) where each concept group is
         (list_of_normalized_alternatives, is_technical_identifier).
     """
+    active_phrases = PHRASE_SYNONYMS if phrase_synonyms is None else phrase_synonyms
+    active_tokens = TOKEN_SYNONYMS if token_synonyms is None else token_synonyms
     raw_tokens = TOKEN_RE.findall(query)
     if not raw_tokens:
         return "", "", [], []
@@ -301,7 +307,7 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
 
     # Inject phrase-level synonyms as extra OR-compatible concept groups.
     extra_phrase_terms: list[list[str]] = []
-    for phrase, syns in PHRASE_SYNONYMS.items():
+    for phrase, syns in active_phrases.items():
         if phrase in norm_query:
             extra_phrase_terms.append(syns)
 
@@ -315,7 +321,7 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
         alts = [r_low]
         if n_low != r_low:
             alts.append(n_low)
-        for syn in TOKEN_SYNONYMS.get(n_low, []):
+        for syn in active_tokens.get(n_low, []):
             alts.append(syn)
         _add_group(alts, is_tech=_is_technical_token(raw_tok))
 
@@ -333,9 +339,49 @@ def _build_query_plan(query: str) -> tuple[str, str, list[tuple[list[str], bool]
     return and_query, or_query, concept_groups, bigrams
 
 
-def _build_fts_queries(query: str) -> tuple[str, str]:
+def load_custom_synonyms(
+    data_dir: Path,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Merge optional <data_dir>/synonyms.yaml (phrases & tokens) onto built-in defaults."""
+    phrases: dict[str, list[str]] = {k: list(v) for k, v in PHRASE_SYNONYMS.items()}
+    tokens: dict[str, list[str]] = {k: list(v) for k, v in TOKEN_SYNONYMS.items()}
+
+    syn_file = data_dir / "synonyms.yaml"
+    if not syn_file.is_file():
+        return phrases, tokens
+
+    try:
+        parsed = yaml.safe_load(syn_file.read_text(encoding="utf-8-sig", errors="replace")) or {}
+    except (OSError, yaml.YAMLError):
+        return phrases, tokens
+
+    if not isinstance(parsed, dict):
+        return phrases, tokens
+
+    for section, target in (("phrases", phrases), ("tokens", tokens)):
+        raw_map = parsed.get(section)
+        if not isinstance(raw_map, dict):
+            continue
+        for raw_key, raw_vals in raw_map.items():
+            key = normalize_vi(str(raw_key).strip())
+            vals = [normalize_vi(v) for v in _ensure_list(raw_vals) if normalize_vi(v)]
+            if not key or not vals:
+                continue
+            existing = target.get(key, [])
+            target[key] = list(dict.fromkeys(existing + vals))
+
+    return phrases, tokens
+
+
+def _build_fts_queries(
+    query: str,
+    phrase_synonyms: dict[str, list[str]] | None = None,
+    token_synonyms: dict[str, list[str]] | None = None,
+) -> tuple[str, str]:
     """Build safe FTS5 MATCH queries (strict AND first, relaxed OR fallback)."""
-    and_q, or_q, _, _ = _build_query_plan(query)
+    and_q, or_q, _, _ = _build_query_plan(
+        query, phrase_synonyms=phrase_synonyms, token_synonyms=token_synonyms
+    )
     return and_q, or_q
 
 
@@ -358,8 +404,17 @@ class Indexer:
             self.conn.execute("PRAGMA synchronous = NORMAL;")
 
         self._stem_map: dict[str, str | None] = {}
+        self._phrase_synonyms: dict[str, list[str]] = {k: list(v) for k, v in PHRASE_SYNONYMS.items()}
+        self._token_synonyms: dict[str, list[str]] = {k: list(v) for k, v in TOKEN_SYNONYMS.items()}
         self._init_schema()
         self._load_stem_map_from_db()
+        stored_dir = self.get_state("data_dir")
+        if stored_dir:
+            self.load_synonyms(Path(stored_dir))
+
+    def load_synonyms(self, data_dir: Path) -> None:
+        """Load built-in synonyms merged with optional <data_dir>/synonyms.yaml."""
+        self._phrase_synonyms, self._token_synonyms = load_custom_synonyms(data_dir)
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -500,6 +555,7 @@ class Indexer:
     def rebuild(self, data_dir: Path, dir_hash: str | None = None) -> None:
         """Scan knowledge_base/ and skills/ Markdown files and atomically rebuild all indexes."""
         self._init_schema()
+        self.load_synonyms(data_dir)
         self._stem_map.clear()
 
         md_entries: list[tuple[str, str, Path]] = []
@@ -766,7 +822,11 @@ class Indexer:
         if named:
             return [_pack(doc_id, 1000.0, 1.0, "name") for doc_id in named[:safe_limit]]
 
-        and_q, or_q, concept_groups, _ = _build_query_plan(cleaned)
+        and_q, or_q, concept_groups, _ = _build_query_plan(
+            cleaned,
+            phrase_synonyms=self._phrase_synonyms,
+            token_synonyms=self._token_synonyms,
+        )
         if not or_q:
             return []
 
@@ -830,7 +890,11 @@ class Indexer:
         limit: int = 5,
     ) -> list[dict[str, Any]]:
         """Search at chunk granularity using FTS5 BM25, Vietnamese folding, and coverage reranking."""
-        and_q, or_q, concept_groups, bigrams = _build_query_plan(query)
+        and_q, or_q, concept_groups, bigrams = _build_query_plan(
+            query,
+            phrase_synonyms=self._phrase_synonyms,
+            token_synonyms=self._token_synonyms,
+        )
         if not and_q:
             return []
 
@@ -1060,7 +1124,11 @@ class Indexer:
         limit: int = 5,
     ) -> list[dict[str, Any]]:
         """Search specifically within fenced code blocks (SQL, XML, PowerShell, Python)."""
-        and_q, or_q = _build_fts_queries(query)
+        and_q, or_q = _build_fts_queries(
+            query,
+            phrase_synonyms=self._phrase_synonyms,
+            token_synonyms=self._token_synonyms,
+        )
         if not and_q:
             return []
 

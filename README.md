@@ -113,7 +113,8 @@ Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi 
 
 ## Đổi Kho tri thức nhanh & Chia sẻ phòng ban (`--lan`)
 
-- **Đổi sang bộ `knowledge_base/` & `skills/` khác:** Chỉ cần sửa đúng dòng `"D:/MyTeamBrain"` ở cấu hình trên sang thư mục mới (hoặc chạy nhiều kho song song / đồng bộ từ Git private `KB_REPO_URL` — xem [docs/authoring_guide.md](docs/authoring_guide.md#32-các-kịch-bản-cấu-hình-json-nâng-cao)).
+- **Đổi sang bộ `knowledge_base/` & `skills/` khác:** Chỉ cần sửa đúng dòng `"D:/MyTeamBrain"` ở cấu hình trên sang thư mục mới (hoặc chạy nhiều kho song song / đồng bộ từ Git private `KB_REPO_URL` — xem [docs/authoring_guide.md](docs/authoring_guide.md#42-các-kịch-bản-cấu-hình-json-nâng-cao)).
+- **Tùy biến riêng cho từng team không cần sửa code:** Đặt file `INSTRUCTIONS.md` (luật nạp vào system prompt của AI) và `synonyms.yaml` (từ đồng nghĩa / từ viết tắt nội bộ) ngay trong thư mục dữ liệu — xem hướng dẫn chi tiết tại **[docs/authoring_guide.md](docs/authoring_guide.md#2-tùy-biến-hành-vi-ai-bằng-instructionsmd--từ-đồng-nghĩa-synonymsyaml)**.
 - **Chia sẻ 1 kho cho cả phòng ban (máy đồng nghiệp không cần cài gì):**
   ```powershell
   uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --lan --data-dir "D:\MyTeamBrain"
@@ -132,9 +133,9 @@ team-brain-mcp [--data-dir DIR] [--lan] [--port 8765] [--transport stdio|streama
 | Nhóm | Công cụ MCP | Vai trò tóm tắt |
 |---|---|---|
 | **Tri thức & Skill (7)** | `get_skill`, `list_catalog`, `search_knowledge`, `get_chunk`, `search_code_examples`, `get_related`, `read_document` | Chọn quy trình skill, tìm kiếm theo chunk, tìm code mẫu theo ngôn ngữ, duyệt đồ thị `[[wikilink]]`. |
-| **Layout Tools (5)** | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples` | Bộ công cụ thuần văn bản cho Layout XML BRAVO 10R2 (giải nén/nén ZIP, lint, sinh SQL UP/REVERT, tìm mẫu). |
+| **Layout Tools (5 — tùy chọn)** | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples` | Tự động bật khi có `layouts_xml/` (hoặc `--enable-layout-tools`); team khác mặc định chỉ thấy 7 tool lõi gọn sạch. |
 
-Chi tiết từng tham số, biến môi trường, Prompt `apply_skill` & Resource `skill://{name}` xem tại **[docs/authoring_guide.md](docs/authoring_guide.md#2-tài-liệu-chi-tiết-12-mcp-tools-prompt--resource)**.
+Chi tiết từng tham số, biến môi trường, Prompt `apply_skill` & Resource `skill://{name}` xem tại **[docs/authoring_guide.md](docs/authoring_guide.md#3-tài-liệu-chi-tiết-12-mcp-tools-prompt--resource)**.
 
 ---
 
@@ -149,11 +150,13 @@ uv run pytest -v
 
 ```text
 team-brain-mcp/
+├── LICENSE                    # MIT License
+├── .github/workflows/ci.yml   # GitHub Actions CI tự chạy pytest khi push/PR
 ├── pyproject.toml / uv.lock   # Đóng gói hatchling & khóa dependencies
 ├── src/team_brain_mcp/        # sync.py, indexer.py, layout_tools.py, server.py
 ├── docs/                      # Tài liệu chuyên sâu (prompts, architecture, authoring_guide)
 ├── tests/                     # test_cli.py, test_indexer.py, test_skill_routing.py, test_layout_tools.py
-└── knowledge_base/ & skills/  # (Ignored trên Git) Dữ liệu nội bộ của riêng từng team
+└── knowledge_base/, skills/, INSTRUCTIONS.md, synonyms.yaml  # (Ignored trên Git) Dữ liệu riêng của từng team
 ```
 
 ---
@@ -164,4 +167,4 @@ team-brain-mcp/
 |---|---|
 | **[docs/prompts.md](docs/prompts.md)** | Trọn bộ **5 Prompt chuẩn** copy-paste cho AI Agent: cài mới A–Z, đổi kho KB/chạy song song, bật máy chủ LAN, câu chat HDSD hằng ngày, và tự nạp tài liệu chuẩn hóa. |
 | **[docs/architecture.md](docs/architecture.md)** | Cấu trúc **SQLite WAL**, giải thích luồng hoạt động & tối ưu `indexer.py` / `server.py` (cả bản trực quan lẫn bản kỹ sư), và **so sánh `team-brain-mcp` vs. đọc `.md` thường vs. dùng thẳng MCP PostgreSQL**. |
-| **[docs/authoring_guide.md](docs/authoring_guide.md)** | Quy chuẩn viết `knowledge_base/` & `skills/` (YAML frontmatter, `[[wikilink]]`, `when_to_use`), tài liệu chi tiết **12 MCP Tools**, bảng biến môi trường, cấu hình nâng cao & Troubleshooting. |
+| **[docs/authoring_guide.md](docs/authoring_guide.md)** | Quy chuẩn viết `knowledge_base/` & `skills/`, hướng dẫn tùy biến **`INSTRUCTIONS.md` & `synonyms.yaml`**, tài liệu 12 MCP Tools, biến môi trường & Troubleshooting. |

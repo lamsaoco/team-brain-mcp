@@ -72,3 +72,15 @@ Dùng khi giao cho AI Agent tự biên tập tài liệu mới vào kho tri th�
 ```text
 Hãy tổ chức và ghi các tài liệu Markdown vào đúng cây danh mục chuẩn của `team-brain-mcp` (`knowledge_base/{architecture,modules,layout,standards,testing}/` cho tri thức tham chiếu và `skills/<domain>/` cho quy trình thao tác). Đảm bảo tên file không dấu, stem duy nhất trên toàn kho; mỗi file có đầy đủ YAML frontmatter (`title`, `summary`, `tags`, `keywords`, `aliases`, `related_to`/`depends_on`; file trong `skills/` bắt buộc có `when_to_use`) chỉ chứa từ khóa đặc thù của chủ đề đó; chia section rõ theo `##`/`###`, gắn `[[wikilink]]` liên kết tài liệu liên quan và khai báo đúng ngôn ngữ cho mọi fenced code block. Sau khi ghi xong, kiểm tra lại tìm kiếm bằng `search_knowledge` và `get_related`.
 ```
+
+---
+
+## 6. Prompt để AI tự tạo `INSTRUCTIONS.md` & `synonyms.yaml` cho dự án của bạn
+
+Dùng sau khi đã nạp bộ `knowledge_base/` & `skills/` riêng vào `<KB_DATA_DIR>` để AI tự tổng hợp luật bắt buộc & bảng từ đồng nghĩa đặc thù:
+
+```text
+Hãy đọc danh sách các file hiện có trong thư mục `skills/` và `knowledge_base/` tại "<ĐƯỜNG_DẪN_KB_DATA_DIR>", sau đó tạo giúp tôi:
+1. File `INSTRUCTIONS.md` (giữ gọn khoảng 1.000–1.500 ký tự) mô tả ngắn gọn phạm vi dự án, 3–4 quy tắc bắt buộc gọi `get_skill` / `search_knowledge`, và 1 dòng `Skill map` ánh xạ đúng toàn bộ tên file skill đang có trong `skills/`.
+2. File `synonyms.yaml` (gồm mục `phrases:` và `tokens:`) liệt kê các từ viết tắt, mã nghiệp vụ hoặc cách gọi tiếng Việt phổ biến của dự án để tăng độ chính xác khi tìm kiếm.
+```

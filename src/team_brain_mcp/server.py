@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import re
+import socket
+import sys
 import threading
 import time
 import zipfile
@@ -582,15 +584,15 @@ def find_layout_examples(
 
     Use before writing new layout XML, to copy a proven pattern instead of guessing (e.g.
     'BravoExpandingPanel', '<DefinitionTableName>', 'OpenVoucherCommand'). Searches the export
-    of ~2,700 live layouts (layouts_xml/), not the DB: confirm details on the DB when it matters.
-    Coverage: <DataSource> of every screen type; Layout1 only for Explorer, Editor and Reporter
-    (incl. USPCaller); MainWindow menus. Wizard/Dashboard Layout1 and SubLayouts are not exported,
-    so 0 hits there does not mean the pattern is unused.
+    of live layouts (layouts_xml/), not the DB: confirm details on the DB when it matters.
+    Coverage: <DataSource> of every screen type; Layout1 for Explorer, Editor, Reporter
+    (incl. USPCaller), representative Wizards & Dashboards, MainWindow menus, plus Web Portal
+    (b08) and Mobile (b09) layouts.
 
     Args:
         query: Text to find (case-insensitive); a regex when regex=True. Empty = list forms
             matching command_filter.
-        kind: datasource | form | report | explorer | mainwindow (default: all).
+        kind: datasource | form | report | explorer | mainwindow | wizard | dashboard | mobile | portal (default: all).
         command_filter: Keep only forms whose b00command key/dllname/ctorargs contains this,
             e.g. 'Mode=UspCaller', 'Wizard', 'DefinitionCommandKey'.
         regex: Treat query as a regular expression.
@@ -665,13 +667,158 @@ def skills_catalog_resource() -> str:
     return json.dumps(items, ensure_ascii=False, indent=2)
 
 
+DEFAULT_REPO_URL = "git+https://github.com/lamsaoco/simple_mcp_server.git"
+
+_STARTER_KB_DOC = """\
+---
+title: "Hướng dẫn Bắt đầu — Kho Tri thức Team"
+summary: "Tài liệu mẫu minh họa cách viết kiến thức nội bộ chuẩn YAML frontmatter, chia mục heading, code mẫu và liên kết [[example_skill]]."
+tags: [getting-started, template, knowledge]
+keywords: [bat dau, huong dan viet tai lieu, kho tri thuc mau, quy chuan team]
+related_to: [example_skill]
+---
+
+# Hướng dẫn Bắt đầu — Kho Tri thức Team
+
+Thay thế hoặc bổ sung các file `.md` của riêng team bạn vào thư mục `knowledge_base/`.
+Mọi thay đổi sẽ được `team-brain-mcp` tự động nhận diện và lập chỉ mục lại sau khoảng 15 giây mà **không cần khởi động lại AI Client**.
+
+## 1. Cách tổ chức tài liệu hiệu quả
+- Mỗi chủ đề viết thành 1 file `.md` (tên file không dấu dạng `snake_case`, ví dụ `sql_standards.md`).
+- Chia nhỏ mục bằng `##` / `###` để công cụ tìm kiếm trích đúng đoạn cần đọc.
+- Gắn liên kết chéo bằng `[[tên_file_khác]]` (ví dụ [[example_skill]]) để kích hoạt duyệt đồ thị `get_related`.
+
+## 2. Ví dụ khối code mẫu (tìm riêng qua `search_code_examples`)
+```sql
+-- Ví dụ câu truy vấn chuẩn của team
+SELECT id, code, name
+FROM my_table
+WHERE is_active = TRUE;
+```
+"""
+
+_STARTER_SKILL_DOC = """\
+---
+title: "Skill Mẫu: Quy trình Review & Thực thi Chuẩn"
+summary: "Mẫu skill hướng dẫn AI Agent làm đúng quy trình từng bước trước khi trả lời hoặc sửa mã nguồn."
+when_to_use: "Use as a template or when the user asks to review, check or apply the team standard workflow (quy trinh chuan, review, kiem tra)."
+tags: [skill, template, workflow]
+depends_on: [getting_started]
+---
+
+# Skill Mẫu: Quy trình Review & Thực thi Chuẩn
+
+Khi nhận yêu cầu thuộc phạm vi skill này, AI Agent cần thực hiện theo 3 bước:
+1. Tra cứu quy chuẩn liên quan trong `knowledge_base/` (xem [[getting_started]]) trước khi đề xuất giải pháp.
+2. Trình bày phương án ngắn gọn, rõ ràng kèm các lưu ý rủi ro.
+3. Kiểm chứng lại kết quả trước khi bàn giao cho người dùng.
+"""
+
+
+def _detect_lan_ip() -> str:
+    """Detect the primary LAN IPv4 address using stdlib socket (cross-platform)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return "127.0.0.1"
+
+
+def init_workspace(target_dir: Path, repo_url: str = DEFAULT_REPO_URL) -> dict[str, Any]:
+    """Initialize a portable knowledge_base/ + skills/ directory with starter templates."""
+    target = target_dir.expanduser().resolve()
+    kb_dir = target / "knowledge_base"
+    skills_dir = target / "skills"
+    kb_dir.mkdir(parents=True, exist_ok=True)
+    skills_dir.mkdir(parents=True, exist_ok=True)
+
+    created: list[str] = []
+    if not any(kb_dir.rglob("*.md")):
+        starter_kb = kb_dir / "getting_started.md"
+        starter_kb.write_text(_STARTER_KB_DOC, encoding="utf-8")
+        created.append("knowledge_base/getting_started.md")
+
+    if not any(skills_dir.rglob("*.md")):
+        starter_skill = skills_dir / "example_skill.md"
+        starter_skill.write_text(_STARTER_SKILL_DOC, encoding="utf-8")
+        created.append("skills/example_skill.md")
+
+    data_path_str = target.as_posix()
+    mcp_config = {
+        "mcpServers": {
+            "team-brain-mcp": {
+                "command": "uvx",
+                "args": [
+                    "--from",
+                    repo_url,
+                    "team-brain-mcp",
+                    "--data-dir",
+                    data_path_str,
+                ],
+            }
+        }
+    }
+    return {
+        "data_dir": str(target),
+        "created": created,
+        "mcp_config": mcp_config,
+        "lan_command": f'uvx --from {repo_url} team-brain-mcp --lan --data-dir "{data_path_str}"',
+    }
+
+
+def _run_init_cli(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(
+        prog="team-brain-mcp init",
+        description="Create a ready-to-use knowledge_base/ + skills/ folder and print MCP JSON config.",
+    )
+    parser.add_argument(
+        "dir",
+        nargs="?",
+        default=".",
+        help="Target folder to initialize (default: current directory).",
+    )
+    parser.add_argument(
+        "--repo-url",
+        default=DEFAULT_REPO_URL,
+        help=f"Package source for uvx snippet (default: {DEFAULT_REPO_URL}).",
+    )
+    args = parser.parse_args(argv)
+    result = init_workspace(Path(args.dir), repo_url=args.repo_url)
+
+    print("=== team-brain-mcp workspace ready ===")
+    print(f"Data directory : {result['data_dir']}")
+    if result["created"]:
+        print("Created starter files:")
+        for rel in result["created"]:
+            print(f"  - {rel}")
+    else:
+        print("Existing Markdown files detected — kept all existing files untouched.")
+    print("\n1) Copy this JSON into your AI client (Antigravity / Claude Code / Cursor / VS Code):")
+    print(json.dumps(result["mcp_config"], ensure_ascii=False, indent=2))
+    print("\n2) Or share this folder with your team over LAN (zero install on teammates' machines):")
+    print(f"  {result['lan_command']}")
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run team-brain-mcp server.")
+    parser = argparse.ArgumentParser(
+        description="Run team-brain-mcp server (or run `team-brain-mcp init <dir>` to create a new KB folder)."
+    )
     parser.add_argument(
         "--transport",
         choices=["stdio", "streamable-http"],
         default=os.environ.get("MCP_TRANSPORT", "stdio"),
         help="MCP transport protocol (default: stdio).",
+    )
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="Shortcut for LAN team server: sets --transport streamable-http --host 0.0.0.0 and prints client JSON.",
     )
     parser.add_argument(
         "--host",
@@ -705,7 +852,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point for team-brain-mcp."""
-    args = _parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "init":
+        _run_init_cli(raw_argv[1:])
+        return
+
+    args = _parse_args(raw_argv)
+    if args.lan:
+        args.transport = "streamable-http"
+        args.host = "0.0.0.0"
+
     if args.data_dir:
         os.environ["KB_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
         reset_default_syncer()
@@ -713,10 +869,40 @@ def main(argv: list[str] | None = None) -> None:
         os.environ["KB_DB_PATH"] = args.db_path
 
     _ensure_fresh_index(force=True)
+    if _indexer is not None and not _indexer.list_catalog():
+        active_dir = get_default_syncer().active_dir
+        print(
+            f"[team-brain-mcp] No Markdown files found in '{active_dir}'. "
+            "Pass --data-dir <folder> (or KB_DATA_DIR / KB_REPO_URL), "
+            "or run `team-brain-mcp init <folder>` to create starter templates.",
+            file=sys.stderr,
+        )
+
     stop_bg = _start_background_sync(args.sync_interval)
 
     try:
         if args.transport == "streamable-http":
+            if args.lan:
+                lan_ip = _detect_lan_ip()
+                client_json = json.dumps(
+                    {
+                        "mcpServers": {
+                            "team-brain-mcp": {
+                                "type": "http",
+                                "url": f"http://{lan_ip}:{args.port}/mcp",
+                            }
+                        }
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                print(
+                    f"=== team-brain-mcp LAN Server ===\n"
+                    f"Data Dir       : {get_default_syncer().active_dir}\n"
+                    f"Client MCP URL : http://{lan_ip}:{args.port}/mcp\n\n"
+                    f"Team member JSON config:\n{client_json}\n",
+                    file=sys.stderr,
+                )
             http_kwargs: dict[str, Any] = {
                 "transport": "streamable-http",
                 "host": args.host,

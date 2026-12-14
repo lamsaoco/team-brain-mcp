@@ -171,6 +171,16 @@ def layouts_dir(tmp_path: Path) -> Path:
         "<root><Command>ufn_Kct_TransactionListing</Command><OpenVoucherCommand/></root>", encoding="utf-8"
     )
     (base / "reports" / "REP09_BKCT.xml").write_text("<root><panelReporter/></root>", encoding="utf-8")
+    (base / "wizards").mkdir()
+    (base / "wizards" / "CHUYENSL__Step1.xml").write_text("<root><WizardStep/></root>", encoding="utf-8")
+    (base / "mobile").mkdir()
+    (base / "mobile" / "EDIT_MobileAttendance__MainLayout_QR.xml").write_text(
+        "<root><BravoQRScan/></root>", encoding="utf-8"
+    )
+    (base / "portal").mkdir()
+    (base / "portal" / "EDIT_BizDocPO__Layout1.xml").write_text(
+        "<root><BravoExpandingPanel/></root>", encoding="utf-8"
+    )
     return base
 
 
@@ -183,7 +193,17 @@ def test_find_examples_by_query_kind_and_command(layouts_dir: Path) -> None:
     assert res["examples"][0]["command"]["text"] == "Bảng kê"
 
     res = lt.find_examples(layouts_dir, command_filter="Mode=UspCaller")
-    assert [e["form"] for e in res["examples"]] == ["CHUYENSL"]
+    assert {e["form"] for e in res["examples"]} == {"CHUYENSL", "CHUYENSL__Step1"}
+
+    res = lt.find_examples(layouts_dir, query="WizardStep", kind="wizard", command_filter="Mode=UspCaller")
+    assert [e["form"] for e in res["examples"]] == ["CHUYENSL__Step1"]
+    assert res["examples"][0]["command"]["text"] == "Kết chuyển"
+
+    res = lt.find_examples(layouts_dir, query="BravoQRScan", kind="mobile")
+    assert [e["form"] for e in res["examples"]] == ["EDIT_MobileAttendance__MainLayout_QR"]
+
+    res = lt.find_examples(layouts_dir, query="BravoExpandingPanel", kind="portal")
+    assert [e["form"] for e in res["examples"]] == ["EDIT_BizDocPO__Layout1"]
 
     res = lt.find_examples(layouts_dir, query=r"usp_\w+", regex=True)
     assert "usp_sys_BalanceTransfer" in res["examples"][0]["snippets"][0]

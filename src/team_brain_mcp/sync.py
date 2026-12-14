@@ -11,6 +11,11 @@ from pathlib import Path
 DATA_SUBDIRS = ("knowledge_base", "skills")
 
 
+def _has_data_subdirs(directory: Path) -> bool:
+    """Return True if directory contains a knowledge_base/ or skills/ subfolder."""
+    return any((directory / sub).is_dir() for sub in DATA_SUBDIRS)
+
+
 def compute_dir_hash(directory: Path) -> str:
     """Compute a deterministic MD5 hash across all Markdown files in knowledge_base/ and skills/."""
     hasher = hashlib.md5()
@@ -79,12 +84,20 @@ class DataSyncer:
         self.last_hash: str | None = None
         self.active_dir: Path = self._initial_active_dir()
 
+    def _resolve_local_fallback(self) -> Path:
+        if _has_data_subdirs(self.default_local_dir):
+            return self.default_local_dir
+        cwd = Path.cwd().resolve()
+        if _has_data_subdirs(cwd):
+            return cwd
+        return self.default_local_dir
+
     def _initial_active_dir(self) -> Path:
         if self.explicit_data_dir is not None:
             return self.explicit_data_dir
         if self.repo_url:
             return self.cache_dir
-        return self.default_local_dir
+        return self._resolve_local_fallback()
 
     def _sync_git_repo(self) -> None:
         """Clone or fast-forward pull from a private Git repository without crashing offline."""
@@ -122,12 +135,12 @@ class DataSyncer:
             self.active_dir = self.explicit_data_dir
         elif self.repo_url:
             self._sync_git_repo()
-            if any((self.cache_dir / sub).is_dir() for sub in DATA_SUBDIRS):
+            if _has_data_subdirs(self.cache_dir):
                 self.active_dir = self.cache_dir
             else:
-                self.active_dir = self.default_local_dir
+                self.active_dir = self._resolve_local_fallback()
         else:
-            self.active_dir = self.default_local_dir
+            self.active_dir = self._resolve_local_fallback()
 
         current_hash = compute_dir_hash(self.active_dir)
         has_changed = self.last_hash is None or current_hash != self.last_hash

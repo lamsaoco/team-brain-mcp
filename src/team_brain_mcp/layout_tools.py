@@ -42,6 +42,10 @@ LAYOUT_KINDS = {
     "report": "reports",
     "explorer": "explorers",
     "mainwindow": "mainwindow",
+    "wizard": "wizards",
+    "dashboard": "dashboards",
+    "mobile": "mobile",
+    "portal": "portal",
 }
 
 
@@ -597,8 +601,8 @@ def find_examples(
         if not fdir.is_dir():
             continue
         for path in sorted(fdir.glob("*.xml")):
-            form = path.stem
-            if allowed is not None and form.lower() not in allowed:
+            cmd_key = path.stem.split("__", 1)[0].lower()
+            if allowed is not None and cmd_key not in allowed:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             matches = list(pattern.finditer(text)) if pattern else []
@@ -610,7 +614,8 @@ def find_examples(
     hits.sort(key=lambda h: (-min(h[0], 3), h[1]))  # files that use it, smallest first
     examples = []
     for count, _size, path, folder, matches, text in hits[:limit]:
-        cmd = commands.get(path.stem.lower(), {})
+        cmd_key = path.stem.split("__", 1)[0].lower()
+        cmd = commands.get(cmd_key, {})
         snippets = [
             text[max(0, m.start() - context // 2): m.end() + context // 2].strip() for m in matches
         ] or [text[:context].strip()]

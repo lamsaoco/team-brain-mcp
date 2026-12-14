@@ -1,4 +1,4 @@
-"""MCP server entry point exposing chunked search, code search, and GraphRAG tools."""
+"""MCP server entry point exposing chunked search, code search, skill routing, and GraphRAG tools."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import threading
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -17,23 +20,34 @@ except ImportError:  # pragma: no cover - compatibility with mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     TransportSecuritySettings = None  # type: ignore[assignment,misc]
 
-from team_brain_mcp import office_tools
+from team_brain_mcp import layout_tools
 from team_brain_mcp.indexer import Indexer
 from team_brain_mcp.sync import get_default_syncer, reset_default_syncer
 
-mcp = MCPServer(
-    name="TeamBrainMCP",
-    instructions=(
-        "Internal team knowledge base, skills, and Office authoring server. "
-        "Start with search_knowledge or list_catalog, read targeted sections via get_chunk, "
-        "look up SQL/XML snippets via search_code_examples, expand context via get_related, "
-        "and generate/update Word, Excel, and PowerPoint deliverables with write_docx/update_docx/"
-        "write_xlsx/update_xlsx/write_pptx."
-    ),
-)
+# Loaded into the agent's system prompt on every session, even when tools are deferred.
+# Keep it imperative and short (~1.5k chars); update the skill map when skills are added.
+SERVER_INSTRUCTIONS = """\
+TeamBrain = the team's verified knowledge base and skills for BRAVO 10R2 (PostgreSQL, Layout XML, Wizard, vouchers, tax). Prefer it over memory or guesses.
+MANDATORY:
+1. Before ANY BRAVO 10R2 work (write/review SQL or PL/pgSQL, table/view/partition DDL, Layout XML, Wizard, report, test data, test report, release scripts, solution plan) call get_skill(task="<one-line task>") and follow the returned skill. Tell the user which skill you applied.
+2. Before answering about BRAVO tables, columns, views, procedures, layouts or business rules, call search_knowledge, then get_chunk / read_document; SQL or XML snippets via search_code_examples; linked docs via get_related.
+3. Only after that, verify against the live database or other tools.
+4. When you confirm new knowledge, apply skill bravo-kb-curator.
+5. If a result carries recommended_skill, load it with get_skill before continuing.
+6. Layout work: use the tools, do not hand-write unzip/zip/INSERT code. layout_decode (read b00layoutdata), layout_lint (after every edit), layout_encode, gen_registration_sql (new command + new layouts, UP/REVERT), find_layout_examples (real patterns from ~2,700 live layouts).
+Skill map (get_skill also picks automatically):
+plan/impact analysis -> bravo-solution-architect | write/review SQL -> bravo-sql-coder-reviewer | table/column/view/partition -> bravo-schema-partition-builder | layout XML -> bravo-layout-xml-roundtrip | wizard -> bravo-wizard-builder | report REP*/refcursor -> bravo-report-builder | USPCaller (Mode=UspCaller) -> bravo-uspcaller-builder | Explorer/Editor screen -> bravo-explorer-editor-builder | register command/menu/layout -> bravo-function-registration | test data -> bravo-testdata-generator | self-test on read-only DB -> bravo-pg-readonly-simulator | debug/slow query -> bravo-pg-debugger | compare with DB before overwrite -> bravo-schema-diff-auditor | release packaging -> bravo-upgrade-script-packager | test result report -> bravo-test-delivery-format"""
+
+mcp = MCPServer(name="TeamBrainMCP", instructions=SERVER_INSTRUCTIONS)
 
 _indexer: Indexer | None = None
 _index_lock = threading.Lock()
+_usage_lock = threading.Lock()
+
+_FALSY = {"0", "off", "false", "no"}
+
+# A search hit only recommends a skill when the skill covers most query concepts.
+_RECOMMEND_MIN_COVERAGE = 0.6
 
 
 def _is_dir_writable(directory: Path) -> bool:
@@ -109,7 +123,10 @@ def _ensure_fresh_index(force: bool = False) -> None:
                 _indexer.close()
             _indexer = Indexer(db_path=target_db)
 
-        if (sync_changed or force) and _indexer.needs_rebuild(current_hash):
+        # A fresh Indexer on an outdated schema must rebuild even when files are unchanged.
+        if (sync_changed or force or _indexer.get_state("schema_version") != Indexer.SCHEMA_VERSION) and (
+            _indexer.needs_rebuild(current_hash)
+        ):
             _indexer.rebuild(active_dir, dir_hash=current_hash)
 
 
@@ -132,14 +149,129 @@ def _start_background_sync(interval_seconds: float) -> threading.Event | None:
     return stop_event
 
 
+# ---------------------------------------------------------------------------
+# Usage log: one JSON line per tool call, to measure which tools/skills agents use.
+# KB_USAGE_LOG=0 disables it; KB_USAGE_LOG=<path> overrides the default
+# <db dir>/usage_log.jsonl. Only tool names and query/doc identifiers are recorded.
+# ---------------------------------------------------------------------------
+
+
+def _usage_log_path() -> Path | None:
+    raw = os.environ.get("KB_USAGE_LOG", "").strip()
+    if raw.lower() in _FALSY:
+        return None
+    if raw:
+        return Path(raw).expanduser()
+    if _indexer is None or _indexer.db_path_str == ":memory:":
+        return None
+    return Path(_indexer.db_path_str).parent / "usage_log.jsonl"
+
+
+def _log_usage(tool: str, **fields: Any) -> None:
+    try:
+        path = _usage_log_path()
+        if path is None:
+            return
+        record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": tool}
+        record.update({k: v for k, v in fields.items() if v not in (None, "", [])})
+        line = json.dumps(record, ensure_ascii=False)
+        with _usage_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    except Exception:
+        # Logging must never break a tool call.
+        pass
+
+
+def _recommend_skill(idx: Indexer, query: str) -> dict[str, str] | None:
+    """Return a compact skill hint when a skill clearly matches the query."""
+    try:
+        top = idx.find_skills(query, limit=1)
+    except Exception:
+        return None
+    if not top:
+        return None
+    best = top[0]
+    if best["match"] != "name" and best["coverage"] < _RECOMMEND_MIN_COVERAGE:
+        return None
+    return {
+        "name": best["name"],
+        "when_to_use": best["when_to_use"],
+        "next_step": f"get_skill(task='{best['name']}')",
+    }
+
+
+@mcp.tool()
+def get_skill(task: str) -> str:
+    """Pick the team skill that fits a task and return its full step-by-step instructions.
+
+    Use this BEFORE starting any BRAVO 10R2 task: writing or reviewing SQL/PL/pgSQL, creating
+    tables/views/partitions, editing Layout XML, building a Wizard or report, generating test data,
+    reporting test results, packaging release scripts, or planning a solution. Follow the returned
+    skill. Pass an exact skill name (e.g. 'bravo-wizard-builder') to load that skill directly.
+
+    Args:
+        task: One-line description of what you are about to do (Vietnamese or English),
+            or an exact skill name.
+    """
+    idx = _get_indexer()
+    matches = idx.find_skills(task, limit=3)
+    _log_usage("get_skill", task=task, picked=[m["name"] for m in matches])
+    if not matches:
+        catalog = [
+            {"name": item["name"], "when_to_use": item.get("when_to_use", "")}
+            for item in idx.list_catalog(category="skills")
+        ]
+        return json.dumps(
+            {
+                "task": task,
+                "selected": None,
+                "hint": "No skill matched. Pick one from 'skills' by when_to_use and call get_skill(task='<name>').",
+                "skills": catalog,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    top = matches[0]
+    content = idx.read_document(top["doc_id"]) or ""
+    others = [
+        m for m in matches[1:] if top["match"] != "name" and m["score"] >= 0.4 * top["score"]
+    ]
+    related_docs = [
+        n
+        for n in idx.get_graph_neighbors(top["doc_id"], max_depth=1)
+        if n.get("category") == "knowledge_base"
+    ][:8]
+
+    lines = [
+        f"# Skill selected: {top['name']}",
+        f"- when_to_use: {top['when_to_use'] or top['summary']}",
+        f"- matched_by: {top['match']} (coverage {top['coverage']})",
+    ]
+    if others:
+        lines.append("- other candidates (load with get_skill(task='<name>') if they fit better):")
+        lines.extend(f"  - {m['name']}: {m['when_to_use'] or m['summary']}" for m in others)
+    if related_docs:
+        lines.append("- knowledge docs this skill relies on (read_document / get_chunk as needed):")
+        lines.extend(f"  - {n['related_doc']}: {n['title']}" for n in related_docs)
+    lines.extend(["", "---", "", content])
+    return "\n".join(lines)
+
+
 @mcp.tool()
 def list_catalog(category: str | None = None, tag: str | None = None) -> str:
-    """List available knowledge base documents and skills with concise summaries.
+    """List knowledge documents and skills with summaries (skills also show name and when_to_use).
+
+    Use when you need an overview of what the team knowledge base covers, or to browse skills
+    by when_to_use. To apply a skill for a task, call get_skill instead.
 
     Args:
         category: Optional filter ('knowledge_base' or 'skills').
         tag: Optional tag substring filter (e.g. 'partition', 'layout', 'testing').
     """
+    _log_usage("list_catalog", category=category, tag=tag)
     items = _get_indexer().list_catalog(category=category, tag=tag)
     if not items:
         return json.dumps(
@@ -161,11 +293,13 @@ def search_knowledge(
     tag: str | None = None,
     limit: int = 5,
 ) -> str:
-    """Search knowledge base documents and skills at section/chunk granularity.
+    """Search the team knowledge base and skills; use FIRST for any BRAVO 10R2 question.
 
-    Supports both accented and unaccented Vietnamese queries (e.g. 'quy tac partition'
-    or 'quy tắc partition') ranked by BM25. After finding relevant chunks, call
-    `get_chunk` to read the full section or `get_related` to discover linked docs.
+    Use before answering or coding anything about BRAVO tables, columns, views, stored
+    procedures, triggers, partitions, Layout XML, wizards, vouchers, tax rules or project
+    conventions. Accepts Vietnamese with or without accents (e.g. 'quy tac partition').
+    Then read full sections with get_chunk or linked docs with get_related. When the result
+    contains recommended_skill, load it with get_skill before continuing.
 
     Args:
         query: Search keywords or technical terms.
@@ -173,29 +307,35 @@ def search_knowledge(
         tag: Optional tag filter.
         limit: Maximum number of chunks to return (1-25).
     """
-    hits = _get_indexer().search_chunks(query=query, category=category, tag=tag, limit=limit)
+    idx = _get_indexer()
+    hits = idx.search_chunks(query=query, category=category, tag=tag, limit=limit)
+    recommended = _recommend_skill(idx, query) if category != "skills" else None
+    _log_usage(
+        "search_knowledge",
+        query=query,
+        category=category,
+        hits=len(hits),
+        recommended_skill=recommended["name"] if recommended else None,
+    )
+    payload: dict[str, Any] = {"query": query, "count": len(hits), "results": hits}
     if not hits:
-        return json.dumps(
-            {
-                "query": query,
-                "count": 0,
-                "results": [],
-                "hint": "No matching chunks found. Try broader keywords or call list_catalog().",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    return json.dumps({"query": query, "count": len(hits), "results": hits}, ensure_ascii=False, indent=2)
+        payload["hint"] = "No matching chunks found. Try broader keywords or call list_catalog()."
+    if recommended:
+        payload["recommended_skill"] = recommended
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
 def get_chunk(chunk_id: str, context: int = 0) -> str:
-    """Retrieve a specific section chunk by chunk_id returned from search_knowledge.
+    """Read one knowledge section in full, by a chunk_id returned from search_knowledge.
+
+    Use after search_knowledge to read the exact section instead of the whole document.
 
     Args:
         chunk_id: Exact chunk_id (e.g. 'knowledge_base/standards/partition_rules.md#quy-tac-viet-sql').
         context: Number of neighboring sections before and after to include (0 to 3).
     """
+    _log_usage("get_chunk", chunk_id=chunk_id)
     chunk = _get_indexer().get_chunk(chunk_id=chunk_id, context=context)
     if chunk is None:
         return json.dumps(
@@ -211,43 +351,47 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
 
 @mcp.tool()
 def search_code_examples(query: str, lang: str | None = None, limit: int = 5) -> str:
-    """Search specifically inside SQL, XML, PowerShell, and Python code blocks.
+    """Find verified SQL, XML, PowerShell or Python snippets from the team knowledge base.
 
-    Use this tool when looking for runnable SQL patterns, XML Layout tags, or CLI commands.
+    Use before writing BRAVO SQL/PLpgSQL, Layout XML tags, evaluators or CLI commands, to copy
+    the team's proven pattern instead of inventing one. When the result contains
+    recommended_skill, load it with get_skill before continuing.
 
     Args:
         query: Technical identifiers or keywords (e.g. 'CREATE TEMP TABLE', 'my.context_info').
         lang: Optional language filter ('sql', 'xml', 'powershell', 'python').
         limit: Maximum number of code snippets to return (1-20).
     """
-    samples = _get_indexer().search_code_examples(query=query, lang=lang, limit=limit)
-    if not samples:
-        return json.dumps(
-            {
-                "query": query,
-                "lang": lang,
-                "count": 0,
-                "samples": [],
-                "hint": "No matching code blocks found. Try removing the lang filter or broadening query.",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    return json.dumps(
-        {"query": query, "lang": lang, "count": len(samples), "samples": samples},
-        ensure_ascii=False,
-        indent=2,
+    idx = _get_indexer()
+    samples = idx.search_code_examples(query=query, lang=lang, limit=limit)
+    recommended = _recommend_skill(idx, query)
+    _log_usage(
+        "search_code_examples",
+        query=query,
+        lang=lang,
+        hits=len(samples),
+        recommended_skill=recommended["name"] if recommended else None,
     )
+    payload: dict[str, Any] = {"query": query, "lang": lang, "count": len(samples), "samples": samples}
+    if not samples:
+        payload["hint"] = "No matching code blocks found. Try removing the lang filter or broadening query."
+    if recommended:
+        payload["recommended_skill"] = recommended
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
 def get_related(doc_id: str, max_depth: int = 2) -> str:
-    """Traverse the knowledge graph ([[wikilinks]], depends_on, related_to) from a document.
+    """List documents linked to a knowledge doc or skill ([[wikilinks]], depends_on, related_to).
+
+    Use when one document is not enough: to find prerequisite conventions, gotchas or
+    neighbouring modules before changing related tables, layouts or procedures.
 
     Args:
         doc_id: Full doc_id or unique filename stem (e.g. 'sql_reviewer').
         max_depth: Maximum traversal depth (1 to 4).
     """
+    _log_usage("get_related", doc_id=doc_id)
     idx = _get_indexer()
     resolved = idx.resolve_doc_id(doc_id)
     if resolved is None:
@@ -269,14 +413,15 @@ def get_related(doc_id: str, max_depth: int = 2) -> str:
 
 @mcp.tool()
 def read_document(doc_id: str) -> str:
-    """Read the complete raw Markdown content of a knowledge document or skill.
+    """Read the complete raw Markdown of a knowledge document or skill.
 
-    Prefer `search_knowledge` + `get_chunk` first to save tokens; use `read_document`
-    when full file context is required.
+    Use when the whole file is needed (e.g. a full convention or a skill checklist).
+    For a single section prefer search_knowledge + get_chunk; to pick a skill use get_skill.
 
     Args:
         doc_id: Full doc_id or unique filename stem (e.g. 'partition_rules').
     """
+    _log_usage("read_document", doc_id=doc_id)
     content = _get_indexer().read_document(doc_id=doc_id)
     if content is None:
         return json.dumps(
@@ -290,155 +435,234 @@ def read_document(doc_id: str) -> str:
     return content
 
 
-def _office_error(exc: Exception) -> str:
-    return json.dumps(
-        {
-            "status": "error",
-            "error_type": type(exc).__name__,
-            "error": str(exc),
-        },
-        ensure_ascii=False,
-        indent=2,
+# ---------------------------------------------------------------------------
+# Layout tools: deterministic helpers that replace hand-written scripts in skills.
+# They take and return text only (no DB access, no file writes), so they work the
+# same on stdio and on the shared LAN server.
+# ---------------------------------------------------------------------------
+
+
+def _json(payload: Any) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+def layout_decode(layoutdata: str, pretty: bool = True) -> str:
+    """Turn a dbo.b00layoutdata value into readable XML (unzip + tab-indented, LF, no BOM).
+
+    Use this instead of writing Python to unzip a layout. Get the value with
+    `SELECT encode(layoutdata, 'base64') FROM dbo.b00layoutdata WHERE id = ...` (or pass \\x hex).
+    Returns JSON: xml, zip_entry, zip_bytes, zip_md5 (compare with md5(layoutdata) on the DB), warnings.
+    Save the xml as *_Original.xml before editing.
+
+    Args:
+        layoutdata: base64 text (line breaks allowed) or \\x hex of the bytea.
+        pretty: False returns the stored XML unchanged except BOM/line endings.
+    """
+    _log_usage("layout_decode", size=len(layoutdata))
+    try:
+        return _json(layout_tools.decode_layout(layoutdata, pretty=pretty))
+    except (ValueError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        return _json({"error": str(exc)})
+
+
+@mcp.tool()
+def layout_encode(xml: str) -> str:
+    """Pack layout XML the way BRAVO stores it: minified, UTF-8 without BOM, ZIP entry 'Xml', base64.
+
+    Use when a layout must go into the DB by script. For NEW layouts prefer gen_registration_sql,
+    which wraps this in UP/REVERT scripts. Edits to EXISTING layouts are delivered as
+    *_Original.xml + *_New.xml, not as an UPDATE script, unless the user asks for one.
+    Returns JSON: base64, zip_bytes, zip_md5, xml_bytes (round trip already verified).
+
+    Args:
+        xml: Full layout XML text (pretty or minified).
+    """
+    _log_usage("layout_encode", size=len(xml))
+    try:
+        return _json(layout_tools.encode_layout(xml))
+    except ValueError as exc:
+        return _json({"error": str(exc)})
+
+
+@mcp.tool()
+def layout_lint(xml: str, datasource_xml: str | None = None) -> str:
+    """Check a BRAVO layout XML before delivery; use after every layout edit.
+
+    Errors (must fix): not well-formed, duplicate sibling node names.
+    Warnings: missing any of the 5 languages in Text/Caption, two comments in a row (Layout
+    Designer drops the 2nd), &quot; in text values, \\r\\r\\n line endings, BOM, and - when
+    datasource_xml is given - <Execute> calling an evaluator not defined in the <DataSource>.
+    A <DataSource> also gets a summary of Validators and AllowNulls=False columns.
+
+    Args:
+        xml: Layout XML to check (<DataSource>, Layout1, SubLayout, MainWindow...).
+        datasource_xml: Optional <DataSource> XML of the same form, to check <Execute> references.
+    """
+    _log_usage("layout_lint", size=len(xml), with_datasource=bool(datasource_xml))
+    return _json(layout_tools.lint_layout(xml, datasource_xml))
+
+
+@mcp.tool()
+def gen_registration_sql(
+    command_key: str,
+    screen_type: str | None = None,
+    texts: dict[str, str] | None = None,
+    user_id: int | None = None,
+    layouts: list[dict[str, Any]] | None = None,
+    ctorargs: str | None = None,
+    module_id: int | None = None,
+    parent_id: int = 1592,
+    custom_flags: int = 32768,
+    category_flags: int = 1,
+    register_command: bool = True,
+    author: str | None = None,
+) -> str:
+    """Generate idempotent UP + REVERT SQL that registers a NEW BRAVO function and its NEW layouts.
+
+    Use instead of hand-writing INSERTs into dbo.b00command / b00module1 / b00layout / b00layoutdata.
+    Every layout is linted (errors stop generation) and packed like layout_encode. Scripts include
+    SET LOCAL search_path = dbo, public, WHERE NOT EXISTS guards, size/md5 checks, and a REVERT that
+    deletes only what was added. Not for editing existing layouts (deliver *_Original/*_New.xml).
+    Returns JSON: files {name: sql}, run_order, layouts (sizes, md5), warnings, notes.
+    The caller saves the files and adds the package's running number to their names.
+
+    Args:
+        command_key: New command key / formname, e.g. 'REP05_MyReport', 'EDIT_MyCat'.
+        screen_type: explorer | editor | report | uspcaller | wizard | dashboard (sets dllname/classname).
+        texts: Names in 6 languages: {vi, en, fr, ja, zh, ko} - all required.
+        user_id: b00user id for createdby/modifiedby of layouts (required when layouts are given).
+        layouts: [{layoutname: '<DataSource>'|'Layout1'|<sublayout>, xml: str, istemplate?: int}];
+            istemplate defaults to 3 for <DataSource>, 0 for Layout1, 4 otherwise.
+        ctorargs: Required for explorer/editor (e.g. 'TemplateName=CatEditor;'); report '' and
+            uspcaller 'Mode=UspCaller;' by default.
+        module_id: Optional dbo.b00module1 moduleid (e.g. 4 = Accounting); omitted = no b00module1 row.
+        parent_id: Command group (1592 FUNC_OTHER, 1546 FUNC_ASSET, 1547 FUNC_IVN, 129 FUNC_SYSTEM).
+        custom_flags: b00command.customflags (verified sample: 32768).
+        category_flags: b00command.categoryflags (verified sample: 1 = Accounting).
+        register_command: False = only the layout scripts (command already exists).
+        author: Optional name for the header comment.
+    """
+    _log_usage(
+        "gen_registration_sql",
+        command_key=command_key,
+        screen_type=screen_type,
+        layouts=[str(item.get("layoutname", "")) for item in (layouts or []) if isinstance(item, dict)],
+    )
+    try:
+        result = layout_tools.build_registration_sql(
+            command_key=command_key,
+            screen_type=screen_type,
+            texts=texts,
+            parent_id=parent_id,
+            ctorargs=ctorargs,
+            module_id=module_id,
+            custom_flags=custom_flags,
+            category_flags=category_flags,
+            layouts=layouts,
+            user_id=user_id,
+            register_command=register_command,
+            author=author,
+        )
+    except (ValueError, KeyError, TypeError) as exc:
+        return _json({"error": str(exc)})
+    return _json(result)
+
+
+@mcp.tool()
+def find_layout_examples(
+    query: str = "",
+    kind: str | None = None,
+    command_filter: str = "",
+    regex: bool = False,
+    limit: int = 5,
+    context: int = 300,
+) -> str:
+    """Find real BRAVO layouts that use a tag, value or pattern, with counts and short snippets.
+
+    Use before writing new layout XML, to copy a proven pattern instead of guessing (e.g.
+    'BravoExpandingPanel', '<DefinitionTableName>', 'OpenVoucherCommand'). Searches the export
+    of ~2,700 live layouts (layouts_xml/), not the DB: confirm details on the DB when it matters.
+    Coverage: <DataSource> of every screen type; Layout1 only for Explorer, Editor and Reporter
+    (incl. USPCaller); MainWindow menus. Wizard/Dashboard Layout1 and SubLayouts are not exported,
+    so 0 hits there does not mean the pattern is unused.
+
+    Args:
+        query: Text to find (case-insensitive); a regex when regex=True. Empty = list forms
+            matching command_filter.
+        kind: datasource | form | report | explorer | mainwindow (default: all).
+        command_filter: Keep only forms whose b00command key/dllname/ctorargs contains this,
+            e.g. 'Mode=UspCaller', 'Wizard', 'DefinitionCommandKey'.
+        regex: Treat query as a regular expression.
+        limit: Number of example files to return (1-20).
+        context: Characters of context around each match (50-2000).
+    """
+    _log_usage("find_layout_examples", query=query, kind=kind, command_filter=command_filter)
+    base = layout_tools.resolve_layouts_dir([get_default_syncer().active_dir])
+    if base is None:
+        return _json(
+            {
+                "error": "layouts_xml/ export not found on this server.",
+                "hint": "Set LAYOUTS_XML_DIR or place the export in <data dir>/layouts_xml.",
+            }
+        )
+    try:
+        return _json(
+            layout_tools.find_examples(
+                base, query=query, kind=kind, command_filter=command_filter,
+                regex=regex, limit=limit, context=context,
+            )
+        )
+    except (ValueError, re.error) as exc:
+        return _json({"error": str(exc)})
+
+
+# ---------------------------------------------------------------------------
+# Prompts and resources: let users invoke a skill explicitly
+# (/mcp__team-brain-mcp__apply_skill in Claude Code, or @-mention skill://<name>).
+# ---------------------------------------------------------------------------
+
+
+@mcp.prompt(
+    name="apply_skill",
+    description="Load the team skill that best fits a task and work under its instructions.",
+)
+def apply_skill_prompt(task: str) -> str:
+    skill_text = get_skill(task)
+    return (
+        "Apply the team skill below to this task. Follow its steps and checklists, "
+        "and use the TeamBrain tools it references.\n\n"
+        f"Task: {task}\n\n{skill_text}"
     )
 
 
-@mcp.tool()
-def write_docx(
-    file_path: str,
-    title: str,
-    sections: list[dict[str, Any]],
-    overwrite: bool = False,
-) -> str:
-    """Create a new Word (.docx) document with headings, paragraphs, bullets, tables, and code blocks.
-
-    Args:
-        file_path: Destination .docx file path.
-        title: Main document title (Heading 0).
-        sections: List of section dicts supporting keys: 'heading', 'level' (1-4),
-            'paragraphs' (list[str]), 'bullets' (list[str]),
-            'table' ({'headers': [...], 'rows': [[...]]}), and 'code' (str).
-        overwrite: Set True to overwrite an existing file (default False).
-    """
-    try:
-        res = office_tools.write_docx(
-            file_path=file_path,
-            title=title,
-            sections=sections,
-            overwrite=overwrite,
-        )
-        return json.dumps(res, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        return _office_error(exc)
+@mcp.resource(
+    "skill://{name}",
+    name="skill",
+    description="Full Markdown of a team skill by name, e.g. skill://bravo-wizard-builder.",
+    mime_type="text/markdown",
+)
+def skill_resource(name: str) -> str:
+    idx = _get_indexer()
+    resolved = idx.resolve_doc_id(name)
+    if resolved is None or not resolved.startswith("skills/"):
+        raise ValueError(f"Skill '{name}' not found. Read teambrain://skills for valid names.")
+    _log_usage("resource:skill", doc_id=resolved)
+    return idx.read_document(resolved) or ""
 
 
-@mcp.tool()
-def update_docx(
-    file_path: str,
-    replacements: dict[str, str] | None = None,
-    append_sections: list[dict[str, Any]] | None = None,
-) -> str:
-    """Update an existing Word (.docx) file while preserving run formatting.
-
-    Args:
-        file_path: Existing .docx file path.
-        replacements: Mapping of {old_text: new_text} applied across body paragraphs and tables.
-        append_sections: Optional list of new section dicts appended to the end of the document.
-    """
-    try:
-        res = office_tools.update_docx(
-            file_path=file_path,
-            replacements=replacements,
-            append_sections=append_sections,
-        )
-        return json.dumps(res, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        return _office_error(exc)
-
-
-@mcp.tool()
-def write_xlsx(
-    file_path: str,
-    sheets: list[dict[str, Any]],
-    overwrite: bool = False,
-) -> str:
-    """Create a new Excel (.xlsx) workbook with styled headers, auto-fit widths, and formulas.
-
-    Args:
-        file_path: Destination .xlsx file path.
-        sheets: List of sheet dicts: {'name': str, 'headers': [...], 'rows': [[...]]}.
-            Strings starting with '=' are written as live Excel formulas.
-        overwrite: Set True to overwrite an existing file (default False).
-    """
-    try:
-        res = office_tools.write_xlsx(
-            file_path=file_path,
-            sheets=sheets,
-            overwrite=overwrite,
-        )
-        return json.dumps(res, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        return _office_error(exc)
-
-
-@mcp.tool()
-def update_xlsx(
-    file_path: str,
-    sheet_name: str,
-    cell_updates: dict[str, Any] | None = None,
-    append_rows: list[list[Any]] | None = None,
-    create_sheet_if_missing: bool = False,
-) -> str:
-    """Update cells or append rows in an existing .xlsx workbook without destroying formulas.
-
-    Args:
-        file_path: Existing .xlsx file path.
-        sheet_name: Target worksheet name.
-        cell_updates: Optional mapping like {'B2': 100, 'C5': '=SUM(B2:B4)'}.
-        append_rows: Optional list of rows appended after the last row.
-        create_sheet_if_missing: Create worksheet if sheet_name does not exist.
-    """
-    try:
-        res = office_tools.update_xlsx(
-            file_path=file_path,
-            sheet_name=sheet_name,
-            cell_updates=cell_updates,
-            append_rows=append_rows,
-            create_sheet_if_missing=create_sheet_if_missing,
-        )
-        return json.dumps(res, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        return _office_error(exc)
-
-
-@mcp.tool()
-def write_pptx(
-    file_path: str,
-    title: str,
-    slides: list[dict[str, Any]],
-    subtitle: str = "",
-    overwrite: bool = False,
-) -> str:
-    """Create a new 16:9 PowerPoint (.pptx) presentation with bullets, tables, and speaker notes.
-
-    Args:
-        file_path: Destination .pptx file path.
-        title: Presentation cover title.
-        slides: List of slide dicts supporting 'title', 'bullets' (list[str]),
-            'table' ({'headers': [...], 'rows': [[...]]}), and 'notes' (str).
-        subtitle: Optional cover slide subtitle.
-        overwrite: Set True to overwrite an existing file (default False).
-    """
-    try:
-        res = office_tools.write_pptx(
-            file_path=file_path,
-            title=title,
-            slides=slides,
-            subtitle=subtitle,
-            overwrite=overwrite,
-        )
-        return json.dumps(res, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        return _office_error(exc)
+@mcp.resource(
+    "teambrain://skills",
+    name="skills-catalog",
+    description="All team skills with name, title and when_to_use.",
+    mime_type="application/json",
+)
+def skills_catalog_resource() -> str:
+    items = [
+        {"name": i["name"], "title": i["title"], "when_to_use": i.get("when_to_use", "")}
+        for i in _get_indexer().list_catalog(category="skills")
+    ]
+    return json.dumps(items, ensure_ascii=False, indent=2)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:

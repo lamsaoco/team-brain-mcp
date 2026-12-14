@@ -342,7 +342,7 @@ def _build_fts_queries(query: str) -> tuple[str, str]:
 class Indexer:
     """Persistent or in-memory SQLite FTS5 + Code Sample + GraphRAG indexer."""
 
-    SCHEMA_VERSION = "4"
+    SCHEMA_VERSION = "5"
 
     def __init__(self, db_path: Path | str | None = ":memory:") -> None:
         self.db_path_str = ":memory:" if db_path is None else str(db_path)
@@ -367,6 +367,12 @@ class Indexer:
 
     def _init_schema(self) -> None:
         cur = self.conn.cursor()
+        # Older persisted DBs lack the v5 columns/tables; drop derived tables so they are recreated.
+        meta_cols = {
+            str(r[1]) for r in cur.execute("PRAGMA table_info(metadata)").fetchall()
+        }
+        if meta_cols and "when_to_use" not in meta_cols:
+            cur.execute("DROP TABLE IF EXISTS metadata")
         cur.executescript(
             """
             CREATE TABLE IF NOT EXISTS index_state (
@@ -380,7 +386,19 @@ class Indexer:
                 title TEXT NOT NULL,
                 summary TEXT NOT NULL,
                 tags TEXT NOT NULL,
-                raw_content TEXT NOT NULL
+                raw_content TEXT NOT NULL,
+                when_to_use TEXT NOT NULL DEFAULT ''
+            );
+
+            -- Skill selection index: one row per skill, ranked by get_skill / find_skills.
+            CREATE VIRTUAL TABLE IF NOT EXISTS skills_fts USING fts5(
+                doc_id UNINDEXED,
+                name,
+                title,
+                when_to_use,
+                keywords,
+                summary,
+                tokenize = 'unicode61'
             );
 
             CREATE TABLE IF NOT EXISTS chunks (
@@ -511,6 +529,7 @@ class Indexer:
                 "chunks_fts",
                 "code_samples",
                 "code_samples_fts",
+                "skills_fts",
                 "edges",
             ):
                 cur.execute(f"DELETE FROM {tbl}")
@@ -534,13 +553,34 @@ class Indexer:
                             summary = _strip_wikilinks(stripped)[:200]
                             break
 
+                when_to_use = " ".join(str(meta.get("when_to_use") or "").split())
+
                 cur.execute(
                     """
-                    INSERT INTO metadata (doc_id, category, title, summary, tags, raw_content)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO metadata (doc_id, category, title, summary, tags, raw_content, when_to_use)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (doc_id, category, title, summary, tags_str, raw_text),
+                    (doc_id, category, title, summary, tags_str, raw_text, when_to_use),
                 )
+
+                if category == "skills":
+                    skill_name = file_path.stem
+                    name_val = f"{skill_name} {skill_name.replace('-', ' ')}"
+                    kw_val = ", ".join(chunk_tags_list)
+                    cur.execute(
+                        """
+                        INSERT INTO skills_fts (doc_id, name, title, when_to_use, keywords, summary)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            doc_id,
+                            name_val,
+                            f"{title} {normalize_vi(title)}",
+                            f"{when_to_use} {normalize_vi(when_to_use)}",
+                            f"{kw_val} {normalize_vi(kw_val)}",
+                            f"{summary} {normalize_vi(summary)}",
+                        ),
+                    )
 
                 for rel_key in ("depends_on", "related_to"):
                     for target_raw in _ensure_list(meta.get(rel_key)):
@@ -664,14 +704,123 @@ class Indexer:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self.conn.execute(
             f"""
-            SELECT doc_id, category, title, summary, tags
+            SELECT doc_id, category, title, summary, tags, when_to_use
             FROM metadata
             {where_sql}
             ORDER BY category, doc_id
             """,
             params,
         ).fetchall()
-        return [dict(row) for row in rows]
+        items: list[dict[str, str]] = []
+        for row in rows:
+            item = dict(row)
+            if item["category"] == "skills":
+                item["name"] = Path(str(item["doc_id"])).stem
+            elif not item.get("when_to_use"):
+                # Knowledge docs rarely declare when_to_use; omit the empty key to keep output compact.
+                item.pop("when_to_use", None)
+            items.append(item)
+        return items
+
+    def find_skills(self, task: str, limit: int = 3) -> list[dict[str, Any]]:
+        """Rank skills for a free-text task description.
+
+        Exact skill names (e.g. 'bravo-wizard-builder') win outright. Otherwise skills are ranked
+        by BM25 over name/title/when_to_use/keywords/summary, blended with section-level evidence
+        from the skill bodies, and scaled by how many query concepts each skill covers.
+        """
+        safe_limit = max(1, min(limit, 10))
+        cleaned = task.strip()
+        if not cleaned:
+            return []
+
+        skill_rows = {
+            str(r["doc_id"]): r
+            for r in self.conn.execute(
+                "SELECT doc_id, title, summary, when_to_use, tags FROM metadata WHERE category = 'skills'"
+            ).fetchall()
+        }
+        if not skill_rows:
+            return []
+
+        def _pack(doc_id: str, score: float, coverage: float, match: str) -> dict[str, Any]:
+            row = skill_rows[doc_id]
+            return {
+                "name": Path(doc_id).stem,
+                "doc_id": doc_id,
+                "title": str(row["title"]),
+                "when_to_use": str(row["when_to_use"]),
+                "summary": str(row["summary"]),
+                "score": round(score, 4),
+                "coverage": round(coverage, 3),
+                "match": match,
+            }
+
+        # 1) Exact skill name mentioned anywhere in the task text.
+        lowered = cleaned.lower()
+        named = [
+            doc_id
+            for doc_id in skill_rows
+            if re.search(rf"(?<![a-z0-9-]){re.escape(Path(doc_id).stem.lower())}(?![a-z0-9-])", lowered)
+        ]
+        if named:
+            return [_pack(doc_id, 1000.0, 1.0, "name") for doc_id in named[:safe_limit]]
+
+        and_q, or_q, concept_groups, _ = _build_query_plan(cleaned)
+        if not or_q:
+            return []
+
+        scores: dict[str, float] = {}
+        sql = """
+            SELECT doc_id, bm25(skills_fts, 0.0, 4.0, 3.0, 6.0, 4.0, 2.0) AS raw_bm25
+            FROM skills_fts
+            WHERE skills_fts MATCH ?
+            ORDER BY raw_bm25 ASC
+            LIMIT 30
+        """
+        for row in self.conn.execute(sql, [or_q]).fetchall():
+            scores[str(row["doc_id"])] = max(0.1, -float(row["raw_bm25"]))
+
+        # Section-level evidence from skill bodies (best chunk per skill, damped).
+        for hit in self.search_chunks(query=cleaned, category="skills", limit=15):
+            did = str(hit["doc_id"])
+            if did in skill_rows:
+                scores[did] = scores.get(did, 0.0) + 0.35 * float(hit["score"])
+
+        if not scores:
+            return []
+
+        total_concepts = max(1, len(concept_groups))
+        ranked: list[dict[str, Any]] = []
+        for doc_id, base in scores.items():
+            if doc_id not in skill_rows:
+                continue
+            row = skill_rows[doc_id]
+            profile = normalize_vi(
+                " ".join(
+                    [
+                        Path(doc_id).stem.replace("-", " "),
+                        str(row["title"]),
+                        str(row["when_to_use"]),
+                        str(row["summary"]),
+                        str(row["tags"]),
+                    ]
+                )
+            )
+            profile_tokens = set(TOKEN_RE.findall(profile))
+            hits = sum(
+                1
+                for alts, is_tech in concept_groups
+                if any(
+                    (alt in profile_tokens) if (not is_tech and len(alt) <= 3) else (alt in profile)
+                    for alt in alts
+                )
+            )
+            coverage = hits / total_concepts
+            ranked.append(_pack(doc_id, base * (0.3 + 0.7 * coverage), coverage, "search"))
+
+        ranked.sort(key=lambda item: item["score"], reverse=True)
+        return ranked[:safe_limit]
 
     def search_chunks(
         self,

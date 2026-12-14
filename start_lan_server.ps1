@@ -2,13 +2,12 @@
 .SYNOPSIS
     One-click launcher for team-brain-mcp LAN server (streamable-http) via uv.
 .DESCRIPTION
-    Auto-runs setup.ps1 if needed, detects local LAN IPv4 address, sets a safe
-    OFFICE_ALLOWED_ROOTS sandbox directory, prints client JSON, and starts HTTP server.
+    Auto-runs setup.ps1 if needed, detects local LAN IPv4 address,
+    prints client JSON, and starts HTTP server.
 #>
 param(
     [int]$Port = 8765,
-    [string]$DataDir = "",
-    [string]$OfficeOutputDir = ""
+    [string]$DataDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,11 +37,6 @@ if (-not $UvExe -or -not (Test-Path (Join-Path $RepoRoot ".venv\Scripts\team-bra
 }
 
 $ActiveDataDir = if ($DataDir) { (Resolve-Path $DataDir).Path } else { $RepoRoot }
-if (-not $env:OFFICE_ALLOWED_ROOTS) {
-    $outRoot = if ($OfficeOutputDir) { $OfficeOutputDir } else { Join-Path $RepoRoot "outputs" }
-    New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
-    $env:OFFICE_ALLOWED_ROOTS = (Resolve-Path $outRoot).Path
-}
 
 $lanIp = "127.0.0.1"
 try {
@@ -54,7 +48,6 @@ try {
 
 Write-Host "=== Starting team-brain-mcp LAN Server (uv) ===" -ForegroundColor Cyan
 Write-Host "Data Dir            : $ActiveDataDir"
-Write-Host "OFFICE_ALLOWED_ROOTS: $($env:OFFICE_ALLOWED_ROOTS)"
 Write-Host "Client MCP URL      : http://${lanIp}:${Port}/mcp" -ForegroundColor Green
 Write-Host ""
 Write-Host "Team member JSON config:" -ForegroundColor Yellow

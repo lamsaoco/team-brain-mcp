@@ -1,6 +1,6 @@
 # `team-brain-mcp`
 
-**On-Premise Team Knowledge Base, Skills & Office Authoring MCP Server** — máy chủ **Model Context Protocol (MCP)** chạy hoàn toàn nội bộ (chi phí bằng 0, không cần DB ngoài hay API trả phí), kết hợp **Chunked SQLite FTS5 + BM25 tiếng Việt không dấu + Code Examples Search + Recursive CTE GraphRAG + Office Write Tools**.
+**On-Premise Team Knowledge Base & Skills MCP Server** — máy chủ **Model Context Protocol (MCP)** chạy hoàn toàn nội bộ (chi phí bằng 0, không cần DB ngoài hay API trả phí), kết hợp **Chunked SQLite FTS5 + BM25 tiếng Việt không dấu + Code Examples Search + Recursive CTE GraphRAG + Skill Routing (`get_skill`)**.
 
 ---
 
@@ -14,7 +14,7 @@
   - [5.1. Biến môi trường](#51-biến-môi-trường)
   - [5.2. Tham số CLI (`team-brain-mcp`)](#52-tham-số-cli-team-brain-mcp)
 - [6. Các kịch bản triển khai & Cấu hình MCP Client](#6-các-kịch-bản-triển-khai--cấu-hình-mcp-client)
-- [7. Tài liệu chi tiết 11 MCP Tools](#7-tài-liệu-chi-tiết-11-mcp-tools)
+- [7. Tài liệu chi tiết 12 MCP Tools](#7-tài-liệu-chi-tiết-12-mcp-tools)
 - [8. Cấu trúc SQLite Database (`.cache/team_brain.db`)](#8-cấu-trúc-sqlite-database-cacheteam_braindb)
 - [9. Luồng xử lý chi tiết & Cơ chế tối ưu (`indexer.py` & `server.py`)](#9-luồng-xử-lý-chi-tiết--cơ-chế-tối-ưu-indexerpy--serverpy)
   - [9.1. Hướng tiếp cận 1: Giải thích trực quan (Dành cho người không chuyên kỹ thuật)](#91-hướng-tiếp-cận-1-giải-thích-trực-quan-dành-cho-người-không-chuyên-kỹ-thuật)
@@ -56,14 +56,14 @@
                                     |
                                     v
 +-----------------------------------------------------------------------+
-|  MCPServer (server.py) — 11 MCP Tools                                 |
+|  MCPServer (server.py) — 12 MCP Tools                                 |
 |  - Dual Transport: stdio (cá nhân) | streamable-http (LAN team)       |
-|  - 6 Knowledge Tools + 5 Office Authoring Tools (office_tools.py)     |
-+-------------------+-----------------------------------+---------------+
-                    |                                   |
-                    v                                   v
-      AI Clients (Antigravity,                File Office đầu ra
-      Cursor, Claude Code, VS Code)           (.docx, .xlsx, .pptx)
+|  - 7 Knowledge & Skill Tools + prompt apply_skill + skill://{name}    |
+|  - 5 Layout Tools (decode/encode/lint/gen SQL/find examples)         |
++-------------------+---------------------------------------------------+
+                    |
+                    v
+      AI Clients (Antigravity, Cursor, Claude Code, VS Code)
 ```
 
 ---
@@ -78,7 +78,8 @@
   - Thoát ký tự đặc biệt an toàn cho FTS5 (`my.context_info`, `<DataSource>`, `b30*`).
 - **Tìm kiếm Code Mẫu độc lập (`search_code_examples`):** Lập chỉ mục riêng cho fenced code blocks (`sql`, `xml`, `powershell`, `python`...) để Agent lấy đúng cú pháp mẫu chuẩn.
 - **Lightweight GraphRAG (`get_related`):** Duyệt hai chiều qua `[[wikilinks]]`, `depends_on`, `related_to` bằng **SQLite Recursive CTE** có chống lặp chu trình.
-- **5 Office Authoring Tools (`office_tools.py`):** Tạo và cập nhật `.docx`, `.xlsx`, `.pptx` hỗ trợ UTF-8 tiếng Việt, bảo toàn định dạng `run` Word, bảo toàn công thức Excel (`data_only=False`), kèm sandbox `OFFICE_ALLOWED_ROOTS`.
+- **Điều phối Skill (`get_skill`):** `instructions` của server bắt Agent gọi `get_skill` trước mọi tác vụ BRAVO; tool chọn skill theo `when_to_use` và trả toàn văn skill. Kết quả tìm kiếm kèm `recommended_skill` khi khớp rõ một skill.
+- **Layout Tools:** giải nén/nén `b00layoutdata`, lint layout, sinh SQL UP/REVERT khai báo chức năng mới và tìm mẫu trong ~2.700 layout live — thay cho đoạn script tự viết trong skill (xem [mục 7, Nhóm 2](#nhóm-2-layout-tools-5-tools)).
 - **100% On-Premise & Tách biệt dữ liệu nội bộ:** Hỗ trợ chạy trực tiếp từ thư mục local / Shared Folder LAN (`KB_DATA_DIR`) hoặc Git private; file `.gitignore` mặc định loại trừ toàn bộ tri thức nội bộ, file DB cache và tài liệu xuất ra để giữ sạch mã nguồn engine.
 
 ---
@@ -87,35 +88,36 @@
 
 ```text
 team-brain-mcp/
-├── .gitignore                 # Loại trừ dữ liệu nội bộ, .cache/, .venv/, file Office
+├── .gitignore                 # Loại trừ dữ liệu nội bộ, .cache/, .venv/
 ├── pyproject.toml             # Đóng gói hatchling, dependencies & script CLI
 ├── uv.lock                    # Khóa phiên bản phụ thuộc đồng nhất cho cả team
 ├── setup.bat / setup.ps1      # Tự cài uv + chạy uv sync + in JSON cấu hình IDE
-├── start_lan_server.bat/.ps1  # Khởi chạy 1-click LAN Server (tự dò IP & sandbox)
+├── start_lan_server.bat/.ps1  # Khởi chạy 1-click LAN Server (tự dò IP)
 ├── README.md                  # Tài liệu hướng dẫn chi tiết
 ├── src/
 │   └── team_brain_mcp/
 │       ├── __init__.py
 │       ├── sync.py            # DataSyncer (KB_DATA_DIR local/LAN hoặc Git private)
 │       ├── indexer.py         # Chunker, FTS5 tiếng Việt, Code Search, GraphRAG, WAL DB
-│       ├── office_tools.py    # write/update cho .docx, .xlsx, .pptx + Path Sandbox
-│       └── server.py          # MCPServer (stdio / streamable-http) & 11 MCP Tools
+│       ├── layout_tools.py    # Giải nén/nén layout, lint, sinh SQL khai báo, tìm layout mẫu
+│       └── server.py          # MCPServer (stdio / streamable-http) & 12 MCP Tools, prompt, resource
 ├── knowledge_base/            # (Ignored trên Git) Kho tài liệu Markdown nội bộ
 ├── skills/
-│   ├── office/                # Hướng dẫn xử lý tài liệu Office dùng chung
-│   └── ...                    # (Ignored trên Git) Thư mục skills nội bộ
-├── scripts/                   # Script tiện ích bổ sung
+│   └── bravo/                 # (Ignored trên Git) Skill nội bộ, mỗi file có when_to_use
+├── scripts/                   # Script tiện ích (layout_zip_tool.py dùng chung layout_tools.py)
+├── layouts_xml/               # (Ignored trên Git) Bản xuất ~2.700 layout live cho find_layout_examples
 ├── .cache/                    # (Ignored trên Git) Chứa team_brain.db vật lý
 └── tests/
     ├── test_indexer.py        # Unit & integration tests cho Search, Sync, Graph, WAL DB
-    └── test_office_tools.py   # Unit tests cho 5 Office tools & OFFICE_ALLOWED_ROOTS
+    ├── test_skill_routing.py  # Tests cho get_skill, when_to_use, recommended_skill, prompt/resource
+    └── test_layout_tools.py   # Tests cho 5 Layout Tools
 ```
 
 ---
 
 ## 4. Hướng dẫn sử dụng từ A–Z (Step-by-Step)
 
-Quy trình từng bước dành cho người mới clone repo về lần đầu cho tới khi AI Agent tra cứu tri thức và xuất tài liệu Office thực tế.
+Quy trình từng bước dành cho người mới clone repo về lần đầu cho tới khi AI Agent tra cứu tri thức và áp skill thực tế.
 
 ### Cách nhanh nhất (1-Click Tự động hoàn toàn — Khuyên dùng)
 Sau khi clone/copy thư mục dự án về máy, nháy đúp **`setup.bat`** (hoặc mở terminal tại thư mục `team-brain-mcp` và chạy **1 lệnh duy nhất**):
@@ -130,7 +132,7 @@ Script sẽ **tự động làm toàn bộ từ A–Z** (và tự vượt qua l�
 4. Chạy bộ kiểm thử `uv run pytest` xác nhận mọi thứ hoạt động chuẩn.
 5. Tự động in ra đoạn JSON cấu hình đã điền sẵn đúng đường dẫn trên máy bạn — chỉ việc copy dán vào Antigravity / Cursor / Claude Code / VS Code.
 
-*(Nếu muốn chạy thành **1 Server chung cho cả team trong mạng LAN**, chỉ cần chạy `.\start_lan_server.bat` — script tự cài đặt nếu thiếu, tự dò địa chỉ IPv4 LAN, tự tạo thư mục `.\outputs` làm `OFFICE_ALLOWED_ROOTS`, và in sẵn URL `http://<IP-LAN>:8765/mcp`).*
+*(Nếu muốn chạy thành **1 Server chung cho cả team trong mạng LAN**, chỉ cần chạy `.\start_lan_server.bat` — script tự cài đặt nếu thiếu, tự dò địa chỉ IPv4 LAN, và in sẵn URL `http://<IP-LAN>:8765/mcp`).*
 
 ---
 
@@ -189,11 +191,11 @@ uv run team-brain-mcp --help
 ### Bước 5: Kết nối vào AI Client (Antigravity / Cursor / Claude Code / VS Code)
 1. Chọn **Kịch bản A** (chạy `stdio` trên máy cá nhân) hoặc **Kịch bản B** (trỏ vào Server `streamable-http` chung của team trong mạng LAN) ở **Mục 6** bên dưới.
 2. Dán đoạn cấu hình JSON vào file cấu hình MCP của IDE (đổi đúng đường dẫn tới `.venv\Scripts\team-brain-mcp.exe` và `KB_DATA_DIR` thực tế trên máy bạn).
-3. Khởi động lại / Reload danh sách MCP Server trong IDE và kiểm tra thấy đủ **11 tools** (`list_catalog`, `search_knowledge`, `get_chunk`, `search_code_examples`, `get_related`, `read_document`, `write_docx`, `update_docx`, `write_xlsx`, `update_xlsx`, `write_pptx`).
+3. Khởi động lại / Reload danh sách MCP Server trong IDE và kiểm tra thấy đủ **12 tools** (`get_skill`, `list_catalog`, `search_knowledge`, `get_chunk`, `search_code_examples`, `get_related`, `read_document`, `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples`), prompt `apply_skill` và resource template `skill://{name}`.
 
 ### Bước 6: Quy trình làm việc & Cập nhật tri thức hằng ngày
 1. **Tra cứu khi code / thiết kế:** Yêu cầu AI Agent *"Hãy tìm trong team-brain-mcp quy chuẩn về..."* → Agent sẽ tự gọi `search_knowledge` → `get_chunk` → `search_code_examples` → `get_related` để lấy đúng ngữ cảnh chuẩn của team.
-2. **Xuất tài liệu bàn giao:** Yêu cầu AI *"Xuất phương án vừa chốt ra file Word tại `D:\Outputs\PhuongAn.docx`"* hoặc *"Tạo bảng testcase Excel tại `D:\Outputs\TestCases.xlsx`"* → Agent sẽ gọi `write_docx` / `write_xlsx` / `write_pptx`.
+2. **Áp skill:** Trước mỗi việc BRAVO, Agent tự gọi `get_skill`; muốn chủ động thì gõ `/mcp__team-brain-mcp__apply_skill <mô tả việc>`. File Word/Excel/PowerPoint dùng skill Office sẵn có của AI client (ví dụ skill `docx`/`xlsx`/`pptx` của Claude), không qua server này.
 3. **Cập nhật tri thức mới:** Khi bạn thêm hoặc sửa bất kỳ file `.md` nào trong `knowledge_base/` hoặc `skills/`, luồng đồng bộ ngầm (mỗi `15s`) sẽ tự phát hiện thay đổi và cập nhật lại `.cache/team_brain.db` — **không cần tắt mở lại server**.
 4. **Kiểm tra DB trực quan (tùy chọn):** Mở file `.cache/team_brain.db` bằng **DBeaver** hoặc **DB Browser for SQLite** (hỗ trợ đọc song song nhờ chế độ `WAL`) để xem bảng `metadata`, `chunks`, `code_samples`, `edges` và `index_state`.
 
@@ -213,7 +215,8 @@ uv run team-brain-mcp --help
 | `MCP_TRANSPORT` | `stdio` | Giao thức mặc định (`stdio` hoặc `streamable-http`). |
 | `MCP_HOST` | `127.0.0.1` | Địa chỉ bind khi chạy `streamable-http` (đặt `0.0.0.0` để mở trong LAN). |
 | `MCP_PORT` | `8765` | Cổng HTTP khi chạy `streamable-http`. |
-| `OFFICE_ALLOWED_ROOTS` | `""` *(không giới hạn)* | Danh sách thư mục được phép ghi file Office, phân tách bằng `;` trên Windows (hoặc `:` trên Linux/macOS). **Khuyên dùng khi chạy LAN Server.** |
+| `LAYOUTS_XML_DIR` | `<KB_DATA_DIR>\layouts_xml` hoặc `<thư mục dự án>\layouts_xml` | Thư mục bản xuất layout cho `find_layout_examples` (cần `_metadata/b00command.json` và các thư mục `datasources/`, `forms/`, `reports/`, `explorers/`, `mainwindow/`). Không có thì tool báo lỗi, các tool khác vẫn chạy. |
+| `KB_USAGE_LOG` | `<thư mục DB>\usage_log.jsonl` | Nhật ký mỗi lần gọi tool (tên tool, `query`/`doc_id`, skill được chọn) để đo mức áp dụng skill. Đặt `0` để tắt, hoặc một đường dẫn file khác. Không ghi nội dung tài liệu. |
 
 ### 5.2. Tham số CLI (`team-brain-mcp`)
 ```text
@@ -268,7 +271,6 @@ Phù hợp triển khai cho cả team: chỉ cần chạy trên **1 máy chủ n
 
 Khởi chạy trên máy chủ LAN (hoặc chạy nhanh `.\start_lan_server.bat`):
 ```powershell
-$env:OFFICE_ALLOWED_ROOTS = "D:\TeamOutputs"
 uv run team-brain-mcp `
   --transport streamable-http `
   --host 0.0.0.0 `
@@ -307,66 +309,36 @@ Cấu hình trên máy thành viên:
 
 ---
 
-## 7. Tài liệu chi tiết 11 MCP Tools
+## 7. Tài liệu chi tiết 12 MCP Tools
 
-### Nhóm 1: Tra cứu Tri thức & Đồ thị (6 Tools)
+### Nhóm 1: Tra cứu Tri thức, Skill & Đồ thị (7 Tools)
 
 | Tool | Tham số | Công dụng & Lưu ý sử dụng |
 |---|---|---|
-| `list_catalog` | `category?: str`, `tag?: str` | Liệt kê danh mục tài liệu (`knowledge_base` hoặc `skills`) kèm `title`, `summary`, `tags`. |
-| `search_knowledge` | `query: str`, `category?: str`, `tag?: str`, `limit: int = 5` | Tìm kiếm ở cấp độ **chunk**, hỗ trợ tiếng Việt có dấu & không dấu, trả về `chunk_id`, `heading`, `snippet`, `score`. |
+| `get_skill` | `task: str` | **Gọi trước mọi tác vụ BRAVO 10R2.** Chọn skill khớp nhất với mô tả công việc (hoặc đúng tên skill), trả **toàn văn skill** kèm tối đa 2 skill ứng viên khác và các tài liệu `knowledge_base` mà skill phụ thuộc. Xếp hạng theo BM25 trên `name`/`title`/`when_to_use`/`keywords`/`summary` cộng điểm nội dung skill. |
+| `list_catalog` | `category?: str`, `tag?: str` | Liệt kê danh mục tài liệu (`knowledge_base` hoặc `skills`) kèm `title`, `summary`, `tags`; với skill có thêm `name` và `when_to_use`. |
+| `search_knowledge` | `query: str`, `category?: str`, `tag?: str`, `limit: int = 5` | Tìm kiếm ở cấp độ **chunk**, hỗ trợ tiếng Việt có dấu & không dấu, trả về `chunk_id`, `heading`, `snippet`, `score`. Khi câu hỏi khớp rõ một skill (phủ ≥ 60% khái niệm), kết quả kèm `recommended_skill`. |
 | `get_chunk` | `chunk_id: str`, `context: int = 0` | Đọc toàn bộ nội dung section theo `chunk_id`; đặt `context=1..3` để kéo thêm các đoạn liền kề trước/sau. |
 | `search_code_examples` | `query: str`, `lang?: str`, `limit: int = 5` | Tìm riêng trong các fenced code block (lọc được theo `sql`, `xml`, `powershell`, `python`...). |
 | `get_related` | `doc_id: str`, `max_depth: int = 2` | Duyệt đồ thị `[[wikilinks]]`, `depends_on`, `related_to` theo cả 2 chiều (chấp nhận `doc_id` đầy đủ hoặc stem ngắn). |
 | `read_document` | `doc_id: str` | Đọc nguyên văn toàn bộ file Markdown (chỉ dùng khi cần ngữ cảnh trọn vẹn cả file). |
 
-### Nhóm 2: Ghi & Chỉnh sửa Tài liệu Office (5 Tools)
+**Prompt & Resource (người dùng chủ động gọi skill):**
+- Prompt `apply_skill(task)`: trong Claude Code gõ `/mcp__team-brain-mcp__apply_skill <mô tả việc>` để nạp skill khớp nhất vào hội thoại.
+- Resource `skill://{name}` (ví dụ `skill://bravo-wizard-builder`) và `teambrain://skills` (danh mục skill): gắn bằng `@` trong client hỗ trợ MCP Resources.
+- `instructions` của server (nạp vào system prompt mỗi phiên) yêu cầu Agent gọi `get_skill` trước mọi tác vụ BRAVO và có bảng chọn skill; khi thêm skill mới, cập nhật `SERVER_INSTRUCTIONS` trong `server.py`.
 
-| Tool | Tham số chính | Công dụng & Cơ chế an toàn |
+### Nhóm 2: Layout Tools (5 Tools)
+
+Thay cho đoạn Python/SQL tự viết trong skill: kết quả lần nào cũng giống nhau và đã kiểm chứng. Tool **chỉ nhận và trả văn bản** (JSON): không kết nối DB, không ghi file — chạy giống nhau ở `stdio` và trên server LAN; AI client tự lưu file.
+
+| Tool | Tham số | Công dụng & Lưu ý sử dụng |
 |---|---|---|
-| `write_docx` | `file_path`, `title`, `sections`, `overwrite=False` | Tạo file Word `.docx` font `Calibri` hỗ trợ tiếng Việt UTF-8; hỗ trợ `heading`, `level`, `paragraphs`, `bullets`, `table`, `code` (`Consolas`). |
-| `update_docx` | `file_path`, `replacements`, `append_sections` | Thay thế placeholder `{old: new}` trong body và bảng mà **bảo toàn style của `run`**; tùy chọn nối thêm các section mới. |
-| `write_xlsx` | `file_path`, `sheets`, `overwrite=False` | Tạo file Excel `.xlsx` nhiều sheet; tự tô header `#D9E1F2` + in đậm, đóng băng dòng 1, căn độ rộng cột (12–60), hỗ trợ công thức `=...`. |
-| `update_xlsx` | `file_path`, `sheet_name`, `cell_updates`, `append_rows`, `create_sheet_if_missing=False` | Mở bằng `data_only=False` để **giữ nguyên 100% công thức Excel** khi sửa ô (`{"B2": 15}`) hoặc nối thêm dòng mới. |
-| `write_pptx` | `file_path`, `title`, `slides`, `subtitle=""`, `overwrite=False` | Tạo bộ slide PowerPoint 16:9 gồm slide bìa, slide bullet, slide bảng và speaker notes. |
-
-#### Ví dụ payload JSON cho Office Tools
-```json
-// 1. write_docx
-{
-  "file_path": "D:\\Outputs\\KeHoachKyThuat.docx",
-  "title": "Phương án Kỹ thuật",
-  "sections": [
-    {
-      "heading": "1. Tổng quan",
-      "level": 1,
-      "paragraphs": ["Áp dụng cho hệ thống {{SYSTEM_NAME}}."],
-      "bullets": ["Chuẩn hóa schema", "Kiểm tra hiệu năng"],
-      "table": {
-        "headers": ["Hạng mục", "Trạng thái"],
-        "rows": [["Database", "Sẵn sàng"]]
-      },
-      "code": "SELECT version();"
-    }
-  ]
-}
-
-// 2. write_xlsx
-{
-  "file_path": "D:\\Outputs\\MaTranKiemThu.xlsx",
-  "sheets": [
-    {
-      "name": "TestCases",
-      "headers": ["Mã TC", "Giá trị", "Ghi chú"],
-      "rows": [
-        ["TC01", 10, "Hợp lệ"],
-        ["TC02", 20, "Biên"],
-        ["Tổng", "=SUM(B2:B3)", "Công thức tự động"]
-      ]
-    }
-  ]
-}
-```
+| `layout_decode` | `layoutdata: str`, `pretty: bool = True` | Giải nén giá trị `b00layoutdata` (base64 từ `encode(layoutdata,'base64')` hoặc `\x` hex) ra XML dễ đọc: thụt tab, LF, không BOM, giữ `"` trong text. Trả thêm `zip_entry`, `zip_md5` (so với `md5(layoutdata)` trên DB). |
+| `layout_encode` | `xml: str` | Nén XML đúng định dạng live: minify (giữ comment và giá trị chỉ gồm khoảng trắng), UTF-8 không BOM, ZIP 1 entry `Xml` deflate; tự kiểm tra giải nén lại khớp. Trả `base64`, `zip_bytes`, `zip_md5`. |
+| `layout_lint` | `xml: str`, `datasource_xml?: str` | **Lỗi:** XML hỏng, thẻ con trùng tên trong cùng thẻ cha (0/2.698 layout live có lỗi này). **Cảnh báo:** thiếu 1 trong 5 ngôn ngữ, 2 comment liền nhau, `&quot;` trong text, `\r\r\n`, BOM, `<Execute>` gọi evaluator không có trong `<DataSource>`. Với `<DataSource>` trả thêm danh sách Validator và cột `AllowNulls=False`. |
+| `gen_registration_sql` | `command_key`, `screen_type`, `texts{vi,en,fr,ja,zh,ko}`, `user_id`, `layouts[]`, `ctorargs?`, `module_id?`, `parent_id=1592`, ... | Sinh 4 file UP/REVERT cho chức năng **mới**: `b00command` (+ `b00module1`), `b00layout` + `b00layoutdata`. Có `SET LOCAL search_path`, `WHERE NOT EXISTS`, kiểm tra kích thước + md5; REVERT chỉ xóa đúng những gì đã thêm. Lint từng layout trước, gặp lỗi thì dừng. Không dùng để sửa layout có sẵn (bàn giao `*_Original.xml` + `*_New.xml`). |
+| `find_layout_examples` | `query`, `kind?`, `command_filter?`, `regex=False`, `limit=5`, `context=300` | Tìm mẫu thật trong bản xuất ~2.700 layout (`layouts_xml/`): số file khớp theo loại, ví dụ kèm command (`dllname`, `ctorargs`) và đoạn trích. `command_filter` lọc theo command, ví dụ `Mode=UspCaller`. Trả `snapshot_date` của bản xuất. Bản xuất có `<DataSource>` mọi loại màn hình, `Layout1` của Explorer/Editor/Reporter (gồm USPCaller) và menu `MainWindow`; **chưa có** `Layout1`/SubLayout của Wizard và Dashboard. |
 
 ---
 
@@ -375,7 +347,8 @@ Cấu hình trên máy thành viên:
 | Bảng | Loại | Vai trò |
 |---|---|---|
 | `index_state` | Table | Lưu `schema_version`, `data_dir`, `dir_hash`, `updated_at` để quyết định có cần rebuild khi khởi động lại hay không. |
-| `metadata` | Table | Thông tin cấp tài liệu (`doc_id`, `category`, `title`, `summary`, `tags`, `raw_content`). |
+| `metadata` | Table | Thông tin cấp tài liệu (`doc_id`, `category`, `title`, `summary`, `tags`, `raw_content`, `when_to_use`). |
+| `skills_fts` | Virtual FTS5 (`unicode61`) | Chỉ mục chọn skill cho `get_skill` (`name`, `title`, `when_to_use`, `keywords`, `summary`). |
 | `chunks` | Table | Nội dung từng mục đã tách theo `##`/`###` (`chunk_id`, `doc_id`, `chunk_index`, `heading`, `content`). |
 | `chunks_fts` | Virtual FTS5 (`unicode61`) | Chỉ mục tìm kiếm toàn văn trên tiêu đề, heading, tags, nội dung gốc và nội dung không dấu (`content_ascii`). |
 | `code_samples` | Table | Các đoạn code block trích xuất từ Markdown (`sample_id`, `chunk_id`, `language`, `heading`, `code`). |
@@ -542,14 +515,12 @@ Phần dưới đây mô tả chi tiết luồng thực thi, cấu trúc dữ li
 
 [B. LUỒNG PHỤC VỤ TOOL CALL]
   AI Client gọi Tool
-   ├─ Nhóm 6 Knowledge Tools ─► _get_indexer() ─► _ensure_fresh_index(force=False) [dưới _index_lock]
+   ├─ Nhóm 5 Layout Tools ─► layout_tools.* (hàm thuần, không đụng SQLite/DB)
+   └─ Nhóm 7 Knowledge Tools ─► _get_indexer() ─► _ensure_fresh_index(force=False) [dưới _index_lock]
    │                                ├─ DataSyncer.sync(force=False) (bỏ qua quét đĩa nếu chưa hết cooldown 5s)
    │                                ├─ _resolve_db_path() (chọn local .cache hoặc fallback ~/.cache nếu UNC/RO)
    │                                └─ Chỉ gọi rebuild() khi (sync_changed or force) AND needs_rebuild(hash)
    │                              ─► Truy vấn Indexer ─► Trả JSON UTF-8 (kèm hint nếu rỗng/không thấy)
-   │
-   └─ Nhóm 5 Office Tools    ─► Gọi office_tools.* (kiểm tra sandbox OFFICE_ALLOWED_ROOTS)
-                                  └─ Mọi ngoại lệ được bắt qua _office_error(exc) ─► JSON {status: "error", ...}
 ```
 
 ##### Các cơ chế tối ưu & an toàn vận hành trong `server.py`
@@ -561,7 +532,7 @@ Phần dưới đây mô tả chi tiết luồng thực thi, cấu trúc dữ li
 | **Bảo vệ SQLite khỏi ổ mạng SMB/UNC & thư mục Read-only (`_resolve_db_path`)** | Thứ tự chọn nơi lưu SQLite:<br>1. `KB_DB_PATH=":memory:"` → chạy trên RAM.<br>2. `KB_DB_PATH` khác rỗng → dùng đúng đường dẫn cấu hình.<br>3. Thư mục UNC (`\\...` hoặc `//...`) → **luôn ép fallback** về `~/.cache/team-brain-mcp/<md5_12_ky_tu>/team_brain.db` vì SQLite chế độ `WAL` dễ hỏng hoặc khóa file qua giao thức SMB/UNC; đồng thời `_ensure_data_dirs()` bỏ qua việc tự tạo thư mục trên UNC.<br>4. Thư mục local → kiểm tra quyền ghi thực tế bằng file tạm `.write_probe_<pid>` rồi xóa ngay (`_is_dir_writable`); nếu ghi được thì đặt tại `<active_dir>/.cache/team_brain.db`, nếu read-only thì dùng local fallback. |
 | **Tối ưu HTTP LAN (`streamable-http`)** | Chạy với `stateless_http=True` để không lưu session state trên RAM (chịu tải tốt nhiều thành viên kết nối song song, không bị lỗi hết hạn phiên khi khởi động lại server). Khi có `TransportSecuritySettings` (`mcp 2.x`), tự động đặt `enable_dns_rebinding_protection=False` để client trong mạng LAN gọi thẳng qua IPv4 nội bộ hoặc `localhost` không bị chặn HTTP 400. |
 | **Tương thích ngược MCP SDK** | Ưu tiên import `MCPServer` + `TransportSecuritySettings` của `mcp 2.x`; nếu môi trường cài `mcp 1.x` sẽ tự fallback sang `FastMCP` và tắt cấu hình `transport_security`. |
-| **Phản hồi JSON chuẩn hóa cho AI Agent** | Toàn bộ tool trả JSON `ensure_ascii=False, indent=2` giữ nguyên tiếng Việt có dấu. Khi không tìm thấy kết quả hoặc sai ID, các Knowledge Tools trả thêm trường `hint` gợi ý bước gọi tiếp theo (`list_catalog()`, `search_knowledge()`); `get_related` gọi `resolve_doc_id()` trước nên hỗ trợ cả tên file ngắn (stem). Nhóm 5 Office Tools bọc lỗi qua `_office_error()` trả về `{status, error_type, error}` có cấu trúc thay vì làm sập tool call. |
+| **Phản hồi JSON chuẩn hóa cho AI Agent** | Toàn bộ tool trả JSON `ensure_ascii=False, indent=2` giữ nguyên tiếng Việt có dấu. Khi không tìm thấy kết quả hoặc sai ID, các Knowledge Tools trả thêm trường `hint` gợi ý bước gọi tiếp theo (`list_catalog()`, `search_knowledge()`); `get_related` gọi `resolve_doc_id()` trước nên hỗ trợ cả tên file ngắn (stem). |
 
 ---
 
@@ -637,7 +608,6 @@ Server chỉ lập chỉ mục các file `.md` nằm trong hai thư mục gốc 
 │   ├── standards/                   # Quy ước đặt tên bảng/cột/hàm/view, chuẩn hiệu năng, lỗi thường gặp (gotchas)
 │   └── testing/                     # Mẫu kịch bản kiểm thử (selftest), quy chuẩn bàn giao kết quả test
 └── skills/                          # Quy trình thao tác chuẩn (Playbook nhiều bước cho AI Agent)
-    ├── office/                      # Kỹ năng tạo/sửa Word, Excel, PowerPoint dùng chung
     └── <domain>/                    # Kỹ năng chuyên biệt theo hệ thống/dự án (ví dụ: debug SQL, tạo test data...)
 ```
 
@@ -656,7 +626,7 @@ Server chỉ lập chỉ mục các file `.md` nằm trong hai thư mục gốc 
 
 1. **Mã hóa & định dạng tên file:**
    - Dùng bảng mã **UTF-8** (không cần BOM), đuôi `.md`.
-   - Tên file viết **tiếng Anh hoặc tiếng Việt không dấu**, chữ thường, dùng `snake_case` cho `knowledge_base/` (ví dụ `table_conventions.md`, `03_purchasing.md`) và `kebab-case` cho `skills/` (ví dụ `pg-debugger.md`, `excel-toolkit.md`).
+   - Tên file viết **tiếng Anh hoặc tiếng Việt không dấu**, chữ thường, dùng `snake_case` cho `knowledge_base/` (ví dụ `table_conventions.md`, `03_purchasing.md`) và `kebab-case` cho `skills/` (ví dụ `bravo-pg-debugger.md`, `bravo-report-builder.md`).
 2. **Tên file (stem) phải duy nhất trên toàn kho:**
    - Engine lập bản đồ phân giải tự động theo tên file không đuôi (`Path(doc_id).stem`). Khi stem là duy nhất, mọi liên kết ngắn như `[[table_conventions]]` hoặc `related_to: [table_conventions]` sẽ được nối chính xác hai chiều.
    - Nếu bắt buộc có hai file trùng tên ở hai thư mục khác nhau, phải ghi **đường dẫn tương đối đầy đủ** tính từ gốc (ví dụ `knowledge_base/standards/conventions.md`).
@@ -677,6 +647,8 @@ keywords: [từ khóa đặc thù tiếng Việt, tên bảng hoặc mã nghiệ
 aliases: [tu khoa khong dau, ten goi khac]
 depends_on: [table_conventions]
 related_to: [view_conventions]
+# Bắt buộc với file trong skills/: nói KHI NÀO dùng (không chỉ skill là gì) — get_skill xếp hạng chủ yếu theo trường này.
+when_to_use: "Use when <tình huống kích hoạt> (từ khóa tiếng Việt người dùng hay gõ)."
 ---
 
 # Tiêu đề tài liệu
@@ -712,11 +684,10 @@ cd e:\AntiGravity_WorkSpaces\PTSP_MCP\team-brain-mcp
 .\.venv\Scripts\pytest.exe -v
 ```
 - `tests/test_indexer.py`: Kiểm thử `normalize_vi`, tách chunk + context, escape FTS5, Code Search, GraphRAG chống chu trình, `DataSyncer` cooldown, và Persistent SQLite WAL.
-- `tests/test_office_tools.py`: Kiểm thử `write_docx`, `update_docx` bảo toàn `run.bold`, `write_xlsx`, `update_xlsx` bảo toàn công thức, `write_pptx`, sandbox `OFFICE_ALLOWED_ROOTS`, và kiểm tra đăng ký đủ 11 MCP tools.
+- `tests/test_skill_routing.py`: Kiểm thử `when_to_use`, `find_skills`/`get_skill`, `recommended_skill`, prompt `apply_skill`, resource `skill://{name}`, nhật ký sử dụng và nâng cấp DB schema v4 → v5.
+- `tests/test_layout_tools.py`: Kiểm thử giải nén/nén layout (giữ comment, khoảng trắng, `"`), lint, sinh SQL khai báo và các trường hợp từ chối đầu vào, tìm layout mẫu, đăng ký 5 tool trên server.
 
 ### Troubleshooting nhanh
 - **Đã sửa file `.md` nhưng search chưa thấy:** Mặc định background sync chạy mỗi `15s` với cooldown `5s`. Có thể giảm `KB_SYNC_COOLDOWN=1` và `KB_SYNC_INTERVAL=5` khi đang biên tập nhiều.
-- **Lỗi `PermissionError: ... outside OFFICE_ALLOWED_ROOTS`:** Kiểm tra lại biến môi trường `OFFICE_ALLOWED_ROOTS` và đảm bảo đường dẫn file đầu ra nằm bên trong thư mục được cấp phép.
-- **Lỗi `FileExistsError` khi dùng `write_docx`/`write_xlsx`/`write_pptx`:** Truyền thêm `"overwrite": true` hoặc dùng `update_docx`/`update_xlsx` nếu muốn chỉnh sửa file sẵn có.
 - **Lỗi `ModuleNotFoundError: No module named 'mcp.server.fastmcp'` ở môi trường tự cài:** Server đã hỗ trợ `mcp 2.x` (`MCPServer` trong `mcp.server.mcpserver`) và tự fallback về `FastMCP` nếu cài `mcp 1.x`; hãy dùng đúng Python trong `.venv`.
 - **Lỗi HTTP `400 Direct IP access is not allowed` khi kết nối `streamable-http` trong mạng công ty:** Do Proxy công ty chặn kết nối trực tiếp tới IP nội bộ. Hãy thêm dải IP LAN/localhost vào ngoại lệ proxy (`NO_PROXY=127.0.0.1,localhost,192.168.0.0/16,10.0.0.0/8`).

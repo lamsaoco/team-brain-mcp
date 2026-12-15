@@ -35,13 +35,15 @@
 
 Bấm nút **Copy** và dán thẳng vào cửa sổ chat của **Antigravity / Claude Code / Cursor**:
 
-#### Prompt 1 — Cài đặt mới từ đầu (AI tự cài `uv`, tạo kho tri thức & gắn vào ứng dụng AI)
+#### Prompt 1 — Cài đặt mới từ đầu (Không cần Git — AI tự cài `uv`, tạo kho tri thức & gắn vào ứng dụng AI)
 ```text
-Hãy cài đặt và kết nối MCP server `team-brain-mcp` từ GitHub `https://github.com/lamsaoco/simple_mcp_server.git` giúp tôi:
-1. Kiểm tra máy đã có `uv` / `uvx` chưa; nếu chưa thì tự cài `uv` phù hợp hệ điều hành.
-2. Dùng thư mục kho tri thức tại: "<ĐIỀN_ĐƯỜNG_DẪN, ví dụ D:/MyTeamBrain>". Nếu chưa có `knowledge_base/` hoặc `skills/`, chạy `uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp init "<ĐƯỜNG_DẪN>"` (không ghi đè file `.md` đang có).
-3. Sao lưu rồi thêm `"team-brain-mcp"` vào file cấu hình MCP hiện tại (giữ nguyên các MCP khác) chạy bằng `uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --data-dir "<ĐƯỜNG_DẪN>"`.
-4. Kiểm tra lệnh `--help` chạy thành công rồi hướng dẫn ngắn gọn bằng tiếng Việt cách Reload và 2 câu chat để thử ngay.
+Hãy cài đặt MCP server `team-brain-mcp` giúp tôi (KHÔNG cần cài Git, chỉ dùng `uvx` tải trực tiếp file ZIP):
+1. Kiểm tra `uvx --version`. Nếu chưa có `uv`, cài `uv` phù hợp hệ điều hành rồi dùng đúng đường dẫn `uvx`.
+2. Dùng thư mục kho tri thức: "<ĐIỀN_ĐƯỜNG_DẪN, ví dụ D:/MyTeamBrain>". Nếu chưa có `knowledge_base/` hoặc `skills/`, chạy:
+   `uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp init "<ĐƯỜNG_DẪN>"`
+3. Tìm file cấu hình MCP của ứng dụng AI này (Antigravity: `~/.gemini/config/mcp_config.json`; Claude Code: `~/.claude.json`; Cursor: `~/.cursor/mcp.json`), sao lưu rồi thêm đúng block sau vào `"mcpServers"` (giữ nguyên các MCP khác):
+   `"team-brain-mcp": { "command": "uvx", "args": ["--from", "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip", "team-brain-mcp", "--data-dir", "<ĐƯỜNG_DẪN>"] }`
+4. Chạy thử `uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --help` để xác nhận chạy OK, rồi hướng dẫn ngắn gọn bằng tiếng Việt cách Reload MCP.
 ```
 
 #### Prompt 2 — Đổi sang kho `knowledge_base/` & `skills/` khác (hoặc chạy song song nhiều kho)
@@ -56,7 +58,7 @@ Hãy cập nhật cấu hình MCP `team-brain-mcp` giúp tôi:
 #### Prompt 3 — Bật máy chủ dùng chung cho cả phòng ban qua mạng LAN (`--lan`)
 ```text
 Hãy chạy `team-brain-mcp` ở chế độ máy chủ LAN bằng lệnh:
-`uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --lan --port 8765 --data-dir "<ĐƯỜNG_DẪN_THƯ_MỤC_KB>"`
+`uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --lan --port 8765 --data-dir "<ĐƯỜNG_DẪN_THƯ_MỤC_KB>"`
 Sau đó gửi lại cho tôi đúng đoạn JSON chứa IP LAN để gửi cho đồng nghiệp dán vào ứng dụng AI (không cần cài gì trên máy đồng nghiệp).
 ```
 
@@ -85,9 +87,9 @@ Sau đó gửi lại cho tôi đúng đoạn JSON chứa IP LAN để gửi cho 
 - **Cài `uv`:**
   - Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
   - macOS / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- **Tạo thư mục kho tri thức mẫu** *(nếu đồng nghiệp đã gửi sẵn `knowledge_base/` & `skills/`, chỉ cần giải nén ra `D:\MyTeamBrain` rồi bỏ qua lệnh này)*:
+- **Tạo thư mục kho tri thức mẫu** *(không cần Git; nếu đồng nghiệp đã gửi sẵn `knowledge_base/` & `skills/`, chỉ cần giải nén ra `D:\MyTeamBrain` rồi bỏ qua lệnh này)*:
   ```powershell
-  uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp init "D:\MyTeamBrain"
+  uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp init "D:\MyTeamBrain"
   ```
 
 #### Bước 2 — Dán cấu hình vào ứng dụng AI (Antigravity / Claude Code / Cursor / VS Code)
@@ -98,7 +100,7 @@ Sau đó gửi lại cho tôi đúng đoạn JSON chứa IP LAN để gửi cho 
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/lamsaoco/simple_mcp_server.git",
+        "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip",
         "team-brain-mcp",
         "--data-dir",
         "D:/MyTeamBrain"
@@ -117,7 +119,7 @@ Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi 
 - **Tùy biến riêng cho từng team không cần sửa code:** Đặt file `INSTRUCTIONS.md` (luật nạp vào system prompt của AI) và `synonyms.yaml` (từ đồng nghĩa / từ viết tắt nội bộ) ngay trong thư mục dữ liệu — xem hướng dẫn chi tiết tại **[docs/authoring_guide.md](docs/authoring_guide.md#2-tùy-biến-hành-vi-ai-bằng-instructionsmd--từ-đồng-nghĩa-synonymsyaml)**.
 - **Chia sẻ 1 kho cho cả phòng ban (máy đồng nghiệp không cần cài gì):**
   ```powershell
-  uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --lan --data-dir "D:\MyTeamBrain"
+  uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --lan --data-dir "D:\MyTeamBrain"
   ```
   Server tự dò IP LAN và in sẵn đoạn JSON (`http://<IP>:8765/mcp`) để gửi cho đồng nghiệp dán vào ứng dụng AI.
 
@@ -142,7 +144,7 @@ Chi tiết từng tham số, biến môi trường, Prompt `apply_skill` & Resou
 ## Dành cho Developer
 
 ```powershell
-git clone https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp
+git clone https://github.com/lamsaoco/team-brain-mcp.git
 cd team-brain-mcp
 uv sync --extra dev
 uv run pytest -v

@@ -735,7 +735,7 @@ def skills_catalog_resource() -> str:
     return json.dumps(items, ensure_ascii=False, indent=2)
 
 
-DEFAULT_REPO_URL = "git+https://github.com/lamsaoco/simple_mcp_server.git"
+DEFAULT_REPO_URL = "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip"
 
 _STARTER_KB_DOC = """\
 ---

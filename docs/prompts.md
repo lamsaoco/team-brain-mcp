@@ -6,20 +6,19 @@
 
 ---
 
-## 1. Prompt cài đặt mới từ đầu (A–Z)
+## 1. Prompt cài đặt mới từ đầu (A–Z, không cần Git)
 
-Dùng khi bạn **chưa cài gì trên máy** và muốn AI tự cài `uv`, khởi tạo thư mục kho tri thức (hoặc gắn thư mục đã có) rồi tự nối vào ứng dụng AI:
+Dùng khi bạn **chưa cài gì trên máy** (kể cả chưa cài Git) và muốn AI tự cài `uv`, khởi tạo thư mục kho tri thức (hoặc gắn thư mục đã có) rồi tự nối vào ứng dụng AI:
 
 ```text
-Hãy cài đặt và kết nối MCP server `team-brain-mcp` từ GitHub `https://github.com/lamsaoco/simple_mcp_server.git` giúp tôi theo đúng các bước sau:
-1. Kiểm tra máy đã có `uv` / `uvx` chưa; nếu chưa có thì tự cài đặt `uv` phù hợp với hệ điều hành hiện tại.
-2. Dùng thư mục kho tri thức tại: "<ĐIỀN_ĐƯỜNG_DẪN_THƯ_MỤC_CỦA_BẠN, ví dụ D:/MyTeamBrain>".
-   - Nếu thư mục này chưa có `knowledge_base/` hoặc `skills/`, chạy lệnh:
-     `uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp init "<ĐƯỜNG_DẪN>"`
-     để tạo sẵn khung và file mẫu (tuyệt đối không ghi đè file `.md` đang có).
-3. Tìm file cấu hình MCP hiện tại của ứng dụng AI này (ví dụ `mcp_config.json`, `.claude.json` hoặc `mcp.json`), sao lưu an toàn rồi thêm mục `"team-brain-mcp"` chạy bằng `uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --data-dir "<ĐƯỜNG_DẪN>"` (giữ nguyên toàn bộ các MCP server khác đang có).
-4. Kiểm tra lệnh `uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --help` chạy thành công.
-5. Báo lại ngắn gọn bằng tiếng Việt dễ hiểu: bạn đã làm gì, tôi cần bấm Reload / khởi động lại ứng dụng ở đâu, và gợi ý 2 câu chat mẫu để tôi thử ngay.
+Hãy cài đặt MCP server `team-brain-mcp` giúp tôi (KHÔNG cần cài Git, chỉ dùng `uvx` tải trực tiếp file ZIP):
+1. Kiểm tra `uvx --version`. Nếu chưa có `uv`, cài `uv` phù hợp hệ điều hành rồi dùng đúng đường dẫn `uvx`.
+2. Dùng thư mục kho tri thức: "<ĐIỀN_ĐƯỜNG_DẪN, ví dụ D:/MyTeamBrain>". Nếu chưa có `knowledge_base/` hoặc `skills/`, chạy:
+   `uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp init "<ĐƯỜNG_DẪN>"`
+   (tuyệt đối không ghi đè file `.md` đang có).
+3. Tìm file cấu hình MCP của ứng dụng AI này (Antigravity: `~/.gemini/config/mcp_config.json`; Claude Code: `~/.claude.json`; Cursor: `~/.cursor/mcp.json`), sao lưu rồi thêm đúng block sau vào `"mcpServers"` (giữ nguyên các MCP khác):
+   `"team-brain-mcp": { "command": "uvx", "args": ["--from", "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip", "team-brain-mcp", "--data-dir", "<ĐƯỜNG_DẪN>"] }`
+4. Chạy thử `uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --help` để xác nhận chạy OK, rồi hướng dẫn ngắn gọn bằng tiếng Việt cách Reload MCP và gợi ý 2 câu chat để thử ngay.
 ```
 
 ---
@@ -41,7 +40,7 @@ Hãy giúp tôi cập nhật cấu hình MCP `team-brain-mcp`:
 
 ```text
 Hãy khởi chạy `team-brain-mcp` ở chế độ máy chủ LAN bằng lệnh:
-`uvx --from git+https://github.com/lamsaoco/simple_mcp_server.git team-brain-mcp --lan --port 8765 --data-dir "<ĐƯỜNG_DẪN_THƯ_MỤC_KB>"`
+`uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --lan --port 8765 --data-dir "<ĐƯỜNG_DẪN_THƯ_MỤC_KB>"`
 Sau đó gửi lại cho tôi đúng đoạn JSON cấu hình có IP LAN để tôi copy gửi cho các đồng nghiệp trong phòng dán vào ứng dụng AI của họ (không cần cài gì trên máy đồng nghiệp).
 ```
 

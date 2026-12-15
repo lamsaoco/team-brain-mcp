@@ -204,11 +204,11 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
     "mcpServers": {
       "brain-du-an-a": {
         "command": "uvx",
-        "args": ["--from", "git+https://github.com/lamsaoco/simple_mcp_server.git", "team-brain-mcp", "--data-dir", "D:/KB_DuAnA"]
+        "args": ["--from", "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip", "team-brain-mcp", "--data-dir", "D:/KB_DuAnA"]
       },
       "brain-du-an-b": {
         "command": "uvx",
-        "args": ["--from", "git+https://github.com/lamsaoco/simple_mcp_server.git", "team-brain-mcp", "--data-dir", "D:/KB_DuAnB"]
+        "args": ["--from", "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip", "team-brain-mcp", "--data-dir", "D:/KB_DuAnB"]
       }
     }
   }
@@ -219,7 +219,7 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
     "mcpServers": {
       "team-brain-mcp": {
         "command": "uvx",
-        "args": ["--from", "git+https://github.com/lamsaoco/simple_mcp_server.git", "team-brain-mcp"],
+        "args": ["--from", "https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip", "team-brain-mcp"],
         "env": {
           "KB_REPO_URL": "https://github.com/<org>/my-private-kb.git",
           "KB_SYNC_COOLDOWN": "60"

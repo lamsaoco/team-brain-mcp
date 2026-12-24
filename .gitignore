@@ -38,5 +38,16 @@ outputs/
 *.docx
 *.xlsx
 *.pptx
-knowledge_base.rar
-skills.rar
+# Archives of the internal KB/skills must never reach the remote
+*.zip
+*.rar
+*.7z
+
+# === Local Tools, Notes & Database Snapshots ===
+.claude/
+.vscode/
+.idea/
+PROJECT_MEMORY.md
+*.log
+# Output of the scripts/check_kb_db.py --print-sql query (real schema)
+schema*.json

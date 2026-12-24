@@ -79,6 +79,22 @@ SELECT 1;
 - Tách mục `##` / `###` hợp lý để `Heading Boost` phát huy tác dụng.
 - Luôn khai báo tên ngôn ngữ sau ```` ``` ```` (`sql`, `xml`, `python`, `powershell`...) để `search_code_examples(..., lang="...")` lọc chính xác.
 
+### 1.4. Nguồn, ngày kiểm chứng & khung tài liệu nghiệp vụ
+
+Mỗi file trong `knowledge_base/` khai thêm trong frontmatter:
+
+- `source: manual` (viết tay) hoặc `source: db_autogen` (sinh bằng script từ CSDL). File `db_autogen` có thể bị ghi đè khi sinh lại, nên không viết tri thức tay vào đó.
+- `last_verified: YYYY-MM-DD`: ngày gần nhất đối chiếu **cả file** với hệ thống thật. Chưa rõ thì bỏ trống, không điền phỏng đoán. Sửa một đoạn nhỏ thì ghi ngày ngay tại đoạn đó, không đổi trường này.
+
+Khung gợi ý cho file mới trong `engines/` (bỏ mục không có nội dung):
+
+1. Mục tiêu và phạm vi
+2. Luồng xử lý từ đầu đến cuối
+3. Màn hình, chứng từ, báo cáo liên quan
+4. Bảng, hàm và công thức chính
+5. Lỗi hay gặp và cách kiểm tra
+6. SQL kiểm tra nhanh
+
 ---
 
 ## 2. Tùy biến Hành vi AI bằng `INSTRUCTIONS.md` & Từ đồng nghĩa `synonyms.yaml`
@@ -150,8 +166,8 @@ tokens:
 | Tool | Tham số | Công dụng & Lưu ý sử dụng |
 |---|---|---|
 | `get_skill` | `task: str` | Chọn skill khớp nhất theo `when_to_use`/`name`/`title`/`keywords`, trả toàn văn skill kèm tối đa 2 ứng viên khác và các tài liệu `knowledge_base` phụ thuộc. |
-| `list_catalog` | `category?: str`, `tag?: str` | Liệt kê danh mục tài liệu (`knowledge_base` hoặc `skills`) kèm `title`, `summary`, `tags`; skill có thêm `name` và `when_to_use`. |
-| `search_knowledge` | `query: str`, `category?: str`, `tag?: str`, `limit: int = 5` | Tìm kiếm ở cấp độ **chunk** (hỗ trợ tiếng Việt có dấu & không dấu). Trả `chunk_id`, `heading`, `snippet`, `score` và `recommended_skill` khi phủ ≥ 60% khái niệm. |
+| `list_catalog` | `category?: str`, `tag?: str`, `detail: bool = False` | Liệt kê tài liệu theo thư mục dạng `{tên: tiêu đề}`; `detail=True` trả thêm `summary`, `tags`, `when_to_use`. |
+| `search_knowledge` | `query: str`, `category?: str`, `tag?: str`, `limit: int = 5` | Tìm kiếm ở cấp độ **chunk** (hỗ trợ tiếng Việt có dấu & không dấu). Trả `chunk_id`, `heading`, `snippet` và `recommended_skill` khi phủ ≥ 60% khái niệm. |
 | `get_chunk` | `chunk_id: str`, `context: int = 0` | Đọc toàn bộ nội dung section theo `chunk_id`; đặt `context=1..3` để kéo thêm đoạn liền kề trước/sau. |
 | `search_code_examples` | `query: str`, `lang?: str`, `limit: int = 5` | Tìm riêng trong các fenced code block (lọc được theo `sql`, `xml`, `powershell`, `python`...). |
 | `get_related` | `doc_id: str`, `max_depth: int = 2` | Duyệt đồ thị `[[wikilinks]]`, `depends_on`, `related_to` theo cả 2 chiều (chấp nhận `doc_id` đầy đủ hoặc stem ngắn). |
@@ -257,3 +273,16 @@ uv run pytest -v
 - **Đã sửa file `.md` nhưng search chưa thấy:** Background sync chạy mỗi `15s` (cooldown `5s`). Có thể đặt `KB_SYNC_COOLDOWN=1` và `KB_SYNC_INTERVAL=5` khi biên tập liên tục.
 - **Lỗi `ModuleNotFoundError: No module named 'mcp.server.fastmcp'`:** Server hỗ trợ cả `mcp 2.x` (`MCPServer`) lẫn fallback `mcp 1.x` (`FastMCP`); hãy chạy qua `uvx` hoặc `uv run`.
 - **Lỗi HTTP `400 Direct IP access is not allowed` trong mạng công ty:** Do proxy chặn IP nội bộ. Thêm dải IP LAN vào `NO_PROXY=127.0.0.1,localhost,192.168.0.0/16,10.0.0.0/8`.
+
+## Đối chiếu tài liệu với CSDL thật
+
+`scripts/check_kb_db.py` báo tên bảng/hàm không còn trên PostgreSQL và cột sai trong các khối SQL mẫu:
+
+1. `python scripts/check_kb_db.py --print-sql` rồi chạy câu lệnh đó bằng kết nối chỉ đọc (ví dụ MCP `postgres`), lưu kết quả ra file.
+2. `python scripts/check_kb_db.py --snapshot <file>`.
+
+Hoặc đặt biến `KB_CHECK_DSN` rồi chạy `uv run --with "psycopg[binary]" python scripts/check_kb_db.py`. Tên nhắc có chủ đích ghi vào `knowledge_base/.check_ignore.txt`.
+
+Nội dung dễ cũ (ví dụ "hiện chưa có hàm xử lý") đặt dưới tiêu đề có ngày: `### Hiện trạng (24/12/2026)`. Script nhắc các mục quá 30 ngày (`--stale-days` để đổi); chỉ kiểm phần này, không cần DB: `python scripts/check_kb_db.py --stale-only`. Kiểm chứng lại xong thì sửa nội dung và ngày.
+
+Script cũng báo file có `last_verified` quá 90 ngày (`--verified-days` để đổi) và đếm số file chưa có ngày.

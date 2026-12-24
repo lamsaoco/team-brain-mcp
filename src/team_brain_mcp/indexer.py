@@ -63,6 +63,11 @@ TOKEN_SYNONYMS: dict[str, list[str]] = {
 }
 
 
+BUSY_TIMEOUT_MS = 15_000
+WAL_SIZE_LIMIT_BYTES = 4 * 1024 * 1024
+SKILL_PHRASE_BONUS = 8.0
+
+
 def normalize_vi(text: str) -> str:
     """Fold Vietnamese diacritics into ASCII lowercase for accent-insensitive search."""
     if not text:
@@ -397,11 +402,14 @@ class Indexer:
             resolved.parent.mkdir(parents=True, exist_ok=True)
             self.db_path_str = str(resolved)
 
-        self.conn = sqlite3.connect(self.db_path_str, check_same_thread=False, timeout=15.0)
+        self.conn = sqlite3.connect(self.db_path_str, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
         self.conn.row_factory = sqlite3.Row
         if self.db_path_str != ":memory:":
             self.conn.execute("PRAGMA journal_mode = WAL;")
             self.conn.execute("PRAGMA synchronous = NORMAL;")
+            # Without a limit the WAL file keeps its largest size forever.
+            self.conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT_BYTES};")
+            self.compact_wal(min_bytes=WAL_SIZE_LIMIT_BYTES)
 
         self._stem_map: dict[str, str | None] = {}
         self._phrase_synonyms: dict[str, list[str]] = {k: list(v) for k, v in PHRASE_SYNONYMS.items()}
@@ -415,6 +423,22 @@ class Indexer:
     def load_synonyms(self, data_dir: Path) -> None:
         """Load built-in synonyms merged with optional <data_dir>/synonyms.yaml."""
         self._phrase_synonyms, self._token_synonyms = load_custom_synonyms(data_dir)
+
+    def compact_wal(self, min_bytes: int = 0) -> bool:
+        """Merge the WAL into the DB and truncate it; skip quietly when another process is using it."""
+        wal_path = Path(f"{self.db_path_str}-wal")
+        try:
+            if self.db_path_str == ":memory:" or wal_path.stat().st_size <= min_bytes:
+                return False
+            # Do not let a busy reader stall a tool call for the full connection timeout.
+            self.conn.execute("PRAGMA busy_timeout = 1000;")
+            try:
+                row = self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
+            finally:
+                self.conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS};")
+            return row is not None and int(row[0]) == 0
+        except (OSError, sqlite3.OperationalError):
+            return False
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -726,7 +750,7 @@ class Indexer:
             )
             self.conn.commit()
             if self.db_path_str != ":memory:":
-                self.conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+                self.compact_wal()
         except Exception:
             self.conn.rollback()
             raise
@@ -793,7 +817,11 @@ class Indexer:
         skill_rows = {
             str(r["doc_id"]): r
             for r in self.conn.execute(
-                "SELECT doc_id, title, summary, when_to_use, tags FROM metadata WHERE category = 'skills'"
+                """
+                SELECT m.doc_id, m.title, m.summary, m.when_to_use, m.tags, COALESCE(f.keywords, '') AS keywords
+                FROM metadata m LEFT JOIN skills_fts f ON f.doc_id = m.doc_id
+                WHERE m.category = 'skills'
+                """
             ).fetchall()
         }
         if not skill_rows:
@@ -851,6 +879,7 @@ class Indexer:
             return []
 
         total_concepts = max(1, len(concept_groups))
+        padded_task = f" {' '.join(TOKEN_RE.findall(normalize_vi(cleaned)))} "
         ranked: list[dict[str, Any]] = []
         for doc_id, base in scores.items():
             if doc_id not in skill_rows:
@@ -864,6 +893,7 @@ class Indexer:
                         str(row["when_to_use"]),
                         str(row["summary"]),
                         str(row["tags"]),
+                        str(row["keywords"]),
                     ]
                 )
             )
@@ -877,6 +907,12 @@ class Indexer:
                 )
             )
             coverage = hits / total_concepts
+            # A curated multi-word keyword found verbatim in the task is strong evidence.
+            phrases = {
+                " ".join(TOKEN_RE.findall(normalize_vi(kw))) for kw in str(row["keywords"]).split(",")
+            }
+            phrase_hits = sum(1 for ph in phrases if " " in ph and f" {ph} " in padded_task)
+            base += SKILL_PHRASE_BONUS * min(3, phrase_hits)
             ranked.append(_pack(doc_id, base * (0.3 + 0.7 * coverage), coverage, "search"))
 
         ranked.sort(key=lambda item: item["score"], reverse=True)
@@ -922,7 +958,7 @@ class Indexer:
                 c.tags,
                 chunks_fts.tags AS fts_tags,
                 c.content,
-                snippet(chunks_fts, 6, '[', ']', '...', 24) AS snippet,
+                snippet(chunks_fts, 6, '', '', '...', 24) AS snippet,
                 bm25(chunks_fts, 0.0, 0.0, 0.0, 2.5, 6.0, 3.0, 4.0, 3.5) AS raw_bm25
             FROM chunks_fts
             JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id

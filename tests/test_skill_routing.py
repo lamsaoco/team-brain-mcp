@@ -177,3 +177,41 @@ def test_v4_database_is_upgraded_on_open(tmp_path: Path) -> None:
         assert upgraded.find_skills("thiết kế wizard")[0]["name"] == "wizard-builder"
     finally:
         upgraded.close()
+
+
+def _match(name: str, score: float, coverage: float, match: str = "search") -> dict:
+    return {"name": name, "score": score, "coverage": coverage, "match": match}
+
+
+def test_clear_skill_match_rules() -> None:
+    clear = server._is_clear_skill_match
+    assert not clear([])
+    assert clear([_match("a", 1000.0, 1.0, "name"), _match("b", 1000.0, 1.0, "name")])
+    assert clear([_match("a", 5.0, 0.8), _match("b", 2.0, 0.3)])
+    assert clear([_match("a", 30.0, 0.35), _match("b", 10.0, 0.3)])
+    assert not clear([_match("a", 5.0, 0.35), _match("b", 2.0, 0.3)])  # weak evidence
+    assert not clear([_match("a", 30.0, 0.9), _match("b", 28.0, 0.9)])  # too close
+
+
+def test_get_skill_returns_candidates_when_unsure(srv: Indexer, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "_is_clear_skill_match", lambda matches: False)
+    out = json.loads(server.get_skill("Thiết kế wizard GETJSONDATA"))
+    assert out["selected"] is None
+    listed = [c["name"] for c in out["candidates"]]
+    assert listed[0] == "wizard-builder"
+    assert set(listed) | set(out["other_skills"]) == {"sql-reviewer", "wizard-builder"}
+
+
+def test_search_and_catalog_outputs_are_compact(srv: Indexer) -> None:
+    raw = server.search_knowledge("wizard GETJSONDATA")
+    assert "\n" not in raw
+    hit = json.loads(raw)["results"][0]
+    assert set(hit) == {"chunk_id", "heading", "snippet"}
+    assert json.loads(server.get_chunk(hit["chunk_id"]))["chunk_id"] == hit["chunk_id"]
+
+    documents = json.loads(server.list_catalog())["documents"]
+    for folder, items in documents.items():
+        for name in items:
+            assert srv.resolve_doc_id(name).startswith(folder)
+    detailed = json.loads(server.list_catalog(category="skills", detail=True))["items"]
+    assert all(i["when_to_use"] for i in detailed)

@@ -374,3 +374,31 @@ Luồng xử lý danh mục vật tư riêng cho kiểm kê chuyên sâu.
     kw_hits = idx.search_chunks("special_search_token", limit=2)
     assert kw_hits
     assert kw_hits[0]["doc_id"] == "knowledge_base/special_flow.md"
+
+
+def test_wal_is_truncated_after_rebuild_and_survives_a_busy_reader(tmp_path: Path) -> None:
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir()
+    (kb / "big.md").write_text("# Big\n\n" + "\n\n".join(f"## S{i}\n{'lorem ipsum ' * 60}" for i in range(300)), encoding="utf-8")
+    db_file = tmp_path / "wal.db"
+    wal = Path(f"{db_file}-wal")
+    idx = Indexer(db_path=db_file)
+    other = Indexer(db_path=db_file)
+    try:
+        idx.rebuild(tmp_path, dir_hash="a")
+        assert wal.stat().st_size == 0
+
+        # A reader holding a snapshot blocks truncation; rebuild must still succeed.
+        other.conn.execute("BEGIN")
+        other.conn.execute("SELECT COUNT(*) FROM chunks").fetchone()
+        idx.rebuild(tmp_path, dir_hash="b")
+        assert wal.stat().st_size > 0
+        assert idx.compact_wal() is False
+        other.conn.execute("COMMIT")
+
+        assert idx.compact_wal() is True
+        assert wal.stat().st_size == 0
+        assert other.search_chunks("lorem")
+    finally:
+        other.close()
+        idx.close()

@@ -122,6 +122,32 @@ _FALSY = {"0", "off", "false", "no"}
 # A search hit only recommends a skill when the skill covers most query concepts.
 _RECOMMEND_MIN_COVERAGE = 0.6
 
+# get_skill returns the full skill (7-13 KB) only when the match is clear; otherwise it returns a
+# short candidate list. Clear = well ahead of the runner-up AND (covers most of the task, or covers
+# part of it with strong text evidence).
+_SKILL_MAX_RUNNER_UP_RATIO = 0.75
+_SKILL_HIGH_COVERAGE = 0.6
+_SKILL_MIN_COVERAGE = 0.3
+_SKILL_STRONG_SCORE = 20.0
+
+
+def _is_clear_skill_match(matches: list[dict[str, Any]]) -> bool:
+    """Decide whether the best find_skills() match is safe to load without asking the agent."""
+    if not matches:
+        return False
+    top = matches[0]
+    if top["match"] == "name":
+        return True
+    if len(matches) > 1 and matches[1]["score"] >= _SKILL_MAX_RUNNER_UP_RATIO * top["score"]:
+        return False
+    return top["coverage"] >= _SKILL_HIGH_COVERAGE or (
+        top["coverage"] >= _SKILL_MIN_COVERAGE and top["score"] >= _SKILL_STRONG_SCORE
+    )
+
+
+def _compact_json(payload: Any) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
 
 def _is_dir_writable(directory: Path) -> bool:
     """Return True if a directory can be created and written to safely."""
@@ -282,14 +308,22 @@ def get_skill(task: str) -> str:
     Use this BEFORE starting any domain or project task (writing/reviewing code, schema/DDL,
     building screens or reports, generating test data, debugging, or packaging releases). Follow
     the returned skill. Pass an exact skill name (e.g. 'example_skill') to load it directly.
+    When no skill clearly fits, it returns candidates instead: call again with the best name, or
+    go on without a skill if none fits.
 
     Args:
         task: One-line description of what you are about to do (Vietnamese or English),
             or an exact skill name.
     """
     idx = _get_indexer()
-    matches = idx.find_skills(task, limit=3)
-    _log_usage("get_skill", task=task, picked=[m["name"] for m in matches])
+    matches = idx.find_skills(task, limit=4)
+    clear = _is_clear_skill_match(matches)
+    _log_usage(
+        "get_skill",
+        task=task,
+        picked=[m["name"] for m in matches],
+        result="loaded" if clear else ("candidates" if matches else "none"),
+    )
     if not matches:
         catalog = [
             {"name": item["name"], "when_to_use": item.get("when_to_use", "")}
@@ -304,6 +338,23 @@ def get_skill(task: str) -> str:
             },
             ensure_ascii=False,
             indent=2,
+        )
+
+    if not clear:
+        listed = {m["name"] for m in matches}
+        return _compact_json(
+            {
+                "task": task,
+                "selected": None,
+                "hint": "No clear match. Call get_skill(task='<name>') with the skill that fits; "
+                "continue without a skill if none fits.",
+                "candidates": [
+                    {"name": m["name"], "when_to_use": m["when_to_use"] or m["summary"]} for m in matches
+                ],
+                "other_skills": [
+                    i["name"] for i in idx.list_catalog(category="skills") if i["name"] not in listed
+                ],
+            }
         )
 
     top = matches[0]
@@ -333,18 +384,19 @@ def get_skill(task: str) -> str:
 
 
 @mcp.tool()
-def list_catalog(category: str | None = None, tag: str | None = None) -> str:
-    """List knowledge documents and skills with summaries (skills also show name and when_to_use).
+def list_catalog(category: str | None = None, tag: str | None = None, detail: bool = False) -> str:
+    """List knowledge documents and skills: {folder: {name: title}}; names work in read_document.
 
-    Use when you need an overview of what the team knowledge base covers, or to browse skills
-    by when_to_use. To apply a skill for a task, call get_skill instead.
+    Use when you need an overview of what the team knowledge base covers. To apply a skill for a task, call get_skill instead.
 
     Args:
         category: Optional filter ('knowledge_base' or 'skills').
         tag: Optional tag substring filter (e.g. 'partition', 'layout', 'testing').
+        detail: True adds summary, tags and when_to_use (long; combine with category or tag).
     """
     _log_usage("list_catalog", category=category, tag=tag)
-    items = _get_indexer().list_catalog(category=category, tag=tag)
+    idx = _get_indexer()
+    items = idx.list_catalog(category=category, tag=tag)
     if not items:
         return json.dumps(
             {
@@ -355,7 +407,17 @@ def list_catalog(category: str | None = None, tag: str | None = None) -> str:
             ensure_ascii=False,
             indent=2,
         )
-    return json.dumps({"count": len(items), "items": items}, ensure_ascii=False, indent=2)
+    if detail:
+        return _compact_json({"count": len(items), "items": items})
+    folders: dict[str, dict[str, str]] = {}
+    for item in items:
+        doc_id = item["doc_id"]
+        folder, _, filename = doc_id.rpartition("/")
+        stem = filename.removesuffix(".md")
+        # Keep the full id when the bare name is ambiguous, so read_document always accepts the key.
+        key = stem if idx.resolve_doc_id(stem) == doc_id else doc_id
+        folders.setdefault(folder, {})[key] = item["title"]
+    return _compact_json({"count": len(items), "documents": folders})
 
 
 @mcp.tool()
@@ -388,12 +450,14 @@ def search_knowledge(
         hits=len(hits),
         recommended_skill=recommended["name"] if recommended else None,
     )
-    payload: dict[str, Any] = {"query": query, "count": len(hits), "results": hits}
+    # chunk_id already contains the document path; title, tags and score only cost tokens here.
+    results = [{k: h[k] for k in ("chunk_id", "heading", "snippet")} for h in hits]
+    payload: dict[str, Any] = {"count": len(results), "results": results}
     if not hits:
         payload["hint"] = "No matching chunks found. Try broader keywords or call list_catalog()."
     if recommended:
         payload["recommended_skill"] = recommended
-    return json.dumps(payload, ensure_ascii=False, indent=2)
+    return _compact_json(payload)
 
 
 @mcp.tool()

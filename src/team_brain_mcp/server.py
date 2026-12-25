@@ -1380,11 +1380,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point for team-brain-mcp."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")  # in a log or read by an AI agent; the text is Vietnamese
     commands = {"init": _run_init_cli, "pack": _run_pack_cli, "install": _run_install_cli}
     if raw_argv and raw_argv[0] in commands:
-        for stream in (sys.stdout, sys.stderr):
-            if not stream.isatty() and hasattr(stream, "reconfigure"):
-                stream.reconfigure(encoding="utf-8")  # the text and the paths may be Vietnamese
         commands[raw_argv[0]](raw_argv[1:])
         return
 

@@ -1,71 +1,72 @@
-# Nối vào kho tri thức chung (dành cho đồng nghiệp)
+# Cài đặt
 
-Chọn **một** trong hai cách. `<SERVER>` là tên hoặc IP máy chủ, `<FILE>` là đường dẫn file kho; cả hai do người quản trị gửi.
+← [README](../README.md) · Dành cho **đồng nghiệp** · 2 phút
 
-| | Cách 1: Dán link | Cách 2: Cài trên máy |
+**Mục đích:** thêm kho tri thức của team vào ứng dụng AI bạn đang dùng.
+
+**Lợi ích:** AI trả lời theo tài liệu nội bộ thay vì đoán, làm theo quy trình của team, và bạn góp lại được kinh nghiệm của mình.
+
+Người quản trị gửi bạn một **link** hoặc một **file**:
+
+| | Có link | Có file kho `.zip` |
 |---|---|---|
-| Cần có | Link máy chủ | File `team-brain-kb_<ngày>.zip` và `uv` |
-| Khi ở ngoài công ty | Cần VPN | Dùng được cả khi không có VPN |
-| Tri thức mới | Có ngay | Khi nhận file mới và chạy lại lệnh cài |
-| Đề xuất, kinh nghiệm | Vào thẳng hàng chờ | Lưu trên máy, tự gửi khi vào được mạng công ty |
-| Hợp với | Người làm ở văn phòng | Người hay đi khách hàng |
+| Dùng được ở đâu | Mạng công ty hoặc VPN | Mọi nơi, kể cả ở khách hàng |
+| Cần cài gì | Không | Một lệnh |
+| Kho cập nhật | Tự động | Chạy lại lệnh với file mới |
+| Claude Desktop | Không dùng được | Dùng được |
 
-File kho chứa toàn bộ tri thức nội bộ: chỉ cài trên máy công ty, **không chép sang máy khách hàng**, không gửi tiếp cho người khác.
+## Có link
 
-## Để AI Agent cài giúp
+Mở link bằng trình duyệt. Trang hiện ra có sẵn **prompt cho AI Agent**, lệnh và nút bấm cho từng ứng dụng. Làm xong thì mở lại ứng dụng AI.
 
-Bấm Copy, thay `<SERVER>` hoặc `<FILE>`, dán vào Claude Code / Antigravity / Cursor / VS Code.
+## Có file kho
 
-**Cách 1: dán link**
+### Prompt cho AI Agent
 
-```text
-Hãy nối MCP `team-brain-mcp` của công ty vào ứng dụng AI này giúp tôi, địa chỉ: http://<SERVER>:8765/mcp
-1. Kiểm tra máy tôi có mở được cổng 8765 của máy chủ không. Nếu không, dừng lại và nhắc tôi nối mạng công ty hoặc VPN.
-2. Claude Code: chạy `claude mcp add --transport http --scope user team-brain-mcp http://<SERVER>:8765/mcp`.
-   Ứng dụng khác: tìm file cấu hình MCP của nó, sao lưu, rồi thêm máy chủ HTTP tên `team-brain-mcp` với địa chỉ trên, đúng cú pháp của ứng dụng đó. Giữ nguyên các MCP khác.
-3. Hướng dẫn tôi tải lại MCP, rồi gọi thử `list_catalog` để xác nhận.
-```
-
-**Cách 2: cài trên máy** (cài mới hay cập nhật đều dùng đoạn này)
+Lưu file kho vào Downloads, rồi dán vào ứng dụng AI. Cài mới hay cập nhật đều dùng đoạn này.
 
 ```text
-Hãy cài hoặc cập nhật MCP `team-brain-mcp` trên máy tôi từ file kho: <FILE>
-1. Kiểm tra `uvx --version`. Chưa có thì cài uv theo hệ điều hành, rồi dùng đường dẫn đầy đủ của `uvx` cho bước 2.
-2. Chạy lệnh sau (cần internet). Nếu lỗi, dừng lại và cho tôi xem nguyên văn lỗi.
-   uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<FILE>"
-3. Lệnh in ra một đoạn JSON. Nếu ứng dụng AI này chưa có mục `team-brain-mcp` giống như vậy: sao lưu file cấu hình MCP, rồi thêm (hoặc thay mục `team-brain-mcp` cũ) theo đoạn đó, đúng cú pháp của ứng dụng. Giữ nguyên các MCP khác.
-4. Hướng dẫn tôi tải lại MCP, rồi gọi thử `list_catalog` để xác nhận.
+Cài MCP team-brain-mcp cho tôi, file kho đã nằm trong Downloads:
+1. Chưa có lệnh `uvx` thì cài uv: https://docs.astral.sh/uv/getting-started/installation/
+2. Chạy: uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
+3. Cho tôi xem kết quả, rồi nhắc tôi thoát hẳn và mở lại ứng dụng AI.
 ```
 
-## Tự làm bằng tay
+### Tự làm
 
-**Cách 1:** thêm vào cấu hình MCP rồi tải lại.
+1. Lưu file kho vào Downloads.
+2. Mở PowerShell, chạy:
 
-```json
-{ "mcpServers": { "team-brain-mcp": { "type": "http", "url": "http://<SERVER>:8765/mcp" } } }
-```
+   ```powershell
+   uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
+   ```
 
-**Cách 2:** mở PowerShell.
+3. Thoát hẳn ứng dụng AI rồi mở lại.
+
+Lệnh tự thêm kho vào Claude Code, Antigravity, Cursor, VS Code (Copilot), Claude Desktop và Codex nếu máy có. File cấu hình cũ được giữ lại một bản đuôi `.team-brain.bak`.
+
+**Báo không nhận ra `uvx`:** chạy hai dòng này rồi chạy lại lệnh trên.
 
 ```powershell
-# 1. Cài uv (chỉ lần đầu), xong mở lại PowerShell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-
-# 2. Cài hoặc cập nhật kho
-uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<FILE>"
+$env:Path = "$HOME\.local\bin;$env:Path"
 ```
 
-3\. Chỉ lần đầu: chép đoạn JSON lệnh vừa in ra vào cấu hình MCP rồi tải lại. Với Claude Code, chạy lệnh này thay cho việc chép:
+## Kiểm tra
 
-```powershell
-claude mcp add --scope user team-brain-mcp -- uvx --offline --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --data-dir "~/.team-brain-mcp/kb"
-```
+Hỏi AI: "Kho team-brain đang có những tài liệu và skill nào?" AI gọi công cụ `list_catalog` và liệt kê được là xong. Đọc tiếp: [Dùng kho hằng ngày](user_guide.md).
 
-## Cần biết với cách 2
+## Sự cố
 
-- **Cập nhật:** nhận file mới thì chạy lại lệnh 2, không cần sửa cấu hình hay tắt AI. Xong thì tải lại MCP để dùng cả bản chương trình mới.
-- **Mạng:** chỉ lệnh cài cần internet. Mở MCP hằng ngày không cần vào GitHub hay mạng công ty.
-- **Đừng sửa file trong `~/.team-brain-mcp/kb`:** lần cập nhật sau sẽ ghi đè. Muốn sửa thì nói với AI "gửi đề xuất sửa kho".
-- **Đề xuất:** hỏi "đề xuất của tôi tới đâu rồi" để xem mục nào chưa gửi, đang chờ duyệt hay đã duyệt.
-- **MCP báo lỗi không khởi động được** (ví dụ sau khi nâng cấp hoặc dọn bộ nhớ đệm của `uv`): chạy lại lệnh 2.
-- **Gỡ:** xóa mục `team-brain-mcp` trong cấu hình và thư mục `~/.team-brain-mcp`. Đề xuất chưa gửi cũng nằm trong thư mục này.
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Không mở được link | Nối mạng công ty hoặc VPN. Vẫn không được thì báo người quản trị |
+| Mở được link, AI lại báo lỗi | Địa chỉ trong ứng dụng AI phải là `http://` và kết thúc bằng `/mcp` |
+| Không thấy file kho | Ghi rõ đường dẫn ở cuối lệnh: `install "D:\...\team-brain-kb_....zip"` |
+| Ứng dụng AI không được tự thêm | Thêm `--manual` vào cuối lệnh để lấy đoạn cấu hình, rồi [dán tay](reference.md#5-cấu-hình-của-từng-ứng-dụng-ai) |
+| Claude Desktop không thấy MCP | Thoát hẳn ở khay hệ thống, chạy lại lệnh cài, rồi mở lại |
+| Lỗi chứng chỉ (`certificate`, `UnknownIssuer`) | Chạy `$env:UV_SYSTEM_CERTS="1"` rồi chạy lại lệnh cài |
+| Đang dùng tốt bỗng không mở được | Chạy lại lệnh cài |
+| AI không tự tra kho | Xem [Để AI luôn tra kho trước](user_guide.md#để-ai-luôn-tra-kho-trước) |
+
+**Lưu ý:** file kho là tài liệu nội bộ. Chỉ cài trên máy công ty, không chép sang máy khách hàng, không chuyển tiếp.

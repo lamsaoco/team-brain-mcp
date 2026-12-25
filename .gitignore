@@ -24,6 +24,9 @@ knowledge_base/
 skills/bravo/
 INSTRUCTIONS.md
 synonyms.yaml
+# Change requests from colleagues
+_contrib/
+KINH_NGHIEM_*.md
 scripts/layout_zip_tool.py
 tests/test_search_eval.py
 *bravo*

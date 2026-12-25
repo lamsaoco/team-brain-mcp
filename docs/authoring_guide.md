@@ -177,6 +177,16 @@ tokens:
 - Prompt `apply_skill(task)`: trong Claude Code gõ `/mcp__team-brain-mcp__apply_skill <mô tả việc>` để nạp skill khớp nhất vào hội thoại.
 - Resource `skill://{name}` và `teambrain://skills`: gắn bằng `@` trong client hỗ trợ MCP Resources.
 
+### Đề xuất sửa kho gốc (2 Tools cho mọi người, 1 Tool cho quản trị)
+
+| Tool | Tham số | Công dụng & Lưu ý sử dụng |
+|---|---|---|
+| `propose_knowledge` | `title`, `content`, `reason`, `target_doc`, `section?`, `old_text?`, `evidence?`, `author?` | Gửi đề xuất thêm, sửa (`old_text` phải khớp đúng một chỗ) hoặc tạo tài liệu mới. Không đổi kho. Tự che mật khẩu, token. LAN bắt buộc `author`. |
+| `my_knowledge_requests` | `author?`, `sent: bool = False` | Chạy riêng: xuất file `KINH_NGHIEM_*.md`, đánh dấu đã gửi. LAN: trạng thái và lý do quyết định. |
+| `review_knowledge` | `action`, `ids?`, `note?`, `source?` | `list`, `show`, `import`, `accept`, `reject`. Chỉ có khi chạy `stdio` với `--admin`. `accept` lưu bản cũ vào `_contrib/replaced/`. |
+
+**Nơi lưu:** chạy riêng ở `~/.team-brain-mcp/contrib/`; quản trị và máy chủ LAN ở `<KB_DATA_DIR>/_contrib/` (`pending/`, `accepted/`, `rejected/`, `replaced/`). Kho lấy từ `KB_REPO_URL` chỉ là bản sao nên không cho gộp; quản trị gộp ở thư mục gốc rồi đẩy lên Git.
+
 ### Nhóm 2: Layout Tools (5 Tools — tùy chọn, chuyên dụng BRAVO 10R2)
 
 Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi file).
@@ -210,6 +220,9 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
 | `MCP_HOST` | `127.0.0.1` | Địa chỉ bind khi chạy `streamable-http` (`0.0.0.0` khi dùng `--lan`). |
 | `MCP_PORT` | `8765` | Cổng HTTP khi chạy `streamable-http`. |
 | `LAYOUTS_XML_DIR` | `<KB_DATA_DIR>/layouts_xml` | Thư mục bản xuất layout cho `find_layout_examples`. |
+| `KB_ADMIN` | *(tắt)* | `1` = như `--admin`: mở `review_knowledge` (bị bỏ qua khi chạy HTTP). |
+| `KB_CONTRIB_DIR` | *(xem mục Đề xuất sửa kho gốc)* | Thư mục lưu đề xuất. |
+| `KB_USER` | Tài khoản máy | Tên ghi trên đề xuất khi nhiều người dùng chung một tài khoản. |
 | `KB_USAGE_LOG` | `<thư mục DB>/usage_log.jsonl` | Nhật ký gọi tool (đặt `0` để tắt; không ghi nội dung tài liệu). |
 
 ### 4.2. Các kịch bản cấu hình JSON nâng cao
@@ -267,6 +280,7 @@ uv run pytest -v
 - `tests/test_cli.py`: Lệnh `init`, cờ `--lan`, `_detect_lan_ip()` và CWD fallback.
 - `tests/test_indexer.py`: `normalize_vi`, tách chunk + context, escape FTS5, Code Search, GraphRAG chống chu trình, `DataSyncer` cooldown, và Persistent SQLite WAL.
 - `tests/test_skill_routing.py`: `when_to_use`, `find_skills`/`get_skill`, `recommended_skill`, prompt/resource, usage log và nâng cấp DB schema v4 → v5.
+- `tests/test_contrib.py`: gửi, xuất file, gộp, từ chối, quyền duyệt, che mật khẩu.
 - `tests/test_layout_tools.py`: 5 Layout Tools và kiểm tra đăng ký trên server.
 
 ### Xử lý sự cố nhanh

@@ -125,16 +125,28 @@ Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi 
 
 ---
 
+## Thu thập kinh nghiệm & Đề xuất sửa kho gốc
+
+| Cách chạy | Người dùng | Người quản trị |
+|---|---|---|
+| **Riêng từng máy** | Kinh nghiệm lưu trên máy mình. Nói "xuất file kinh nghiệm" để lấy file `KINH_NGHIEM_<người>_<máy>.md` rồi gửi đi; AI nhắc sau 7 ngày nếu chưa gửi. | Nói "gộp file kinh nghiệm ở <thư mục>", xem từng mục rồi quyết định. |
+| **LAN (`--lan`)** | Đề xuất vào thẳng hàng chờ trên máy chủ; hỏi lại được kết quả và lý do. | Nói "duyệt đề xuất". |
+
+Người quản trị thêm `--admin` vào cấu hình MCP **trên máy mình** và trỏ `--data-dir` tới kho gốc. Máy chủ LAN không có đăng nhập nên không bao giờ mở công cụ duyệt, kể cả khi bật `--admin`; tên người gửi là do họ tự khai.
+
+---
+
 ## Tham số CLI & Công cụ MCP chính
 
 ```text
 team-brain-mcp init [DIR]                     # Tạo khung knowledge_base/ + skills/ mẫu & in JSON
-team-brain-mcp [--data-dir DIR] [--lan] [--port 8765] [--transport stdio|streamable-http]
+team-brain-mcp [--data-dir DIR] [--lan] [--port 8765] [--transport stdio|streamable-http] [--admin]
 ```
 
 | Nhóm | Công cụ MCP | Vai trò tóm tắt |
 |---|---|---|
 | **Tri thức & Skill (7)** | `get_skill`, `list_catalog`, `search_knowledge`, `get_chunk`, `search_code_examples`, `get_related`, `read_document` | Chọn quy trình skill, tìm kiếm theo chunk, tìm code mẫu theo ngôn ngữ, duyệt đồ thị `[[wikilink]]`. |
+| **Đề xuất sửa kho (2 + 1)** | `propose_knowledge`, `my_knowledge_requests`; `review_knowledge` (chỉ quản trị) | Ai cũng gửi được đề xuất, chỉ người quản trị gộp vào kho gốc. |
 | **Layout Tools (5 — tùy chọn)** | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples` | Tự động bật khi có `layouts_xml/` (hoặc `--enable-layout-tools`); team khác mặc định chỉ thấy 7 tool lõi gọn sạch. |
 
 Chi tiết từng tham số, biến môi trường, Prompt `apply_skill` & Resource `skill://{name}` xem tại **[docs/authoring_guide.md](docs/authoring_guide.md#3-tài-liệu-chi-tiết-12-mcp-tools-prompt--resource)**.
@@ -155,9 +167,9 @@ team-brain-mcp/
 ├── LICENSE                    # MIT License
 ├── .github/workflows/ci.yml   # GitHub Actions CI tự chạy pytest khi push/PR
 ├── pyproject.toml / uv.lock   # Đóng gói hatchling & khóa dependencies
-├── src/team_brain_mcp/        # sync.py, indexer.py, layout_tools.py, server.py
+├── src/team_brain_mcp/        # sync.py, indexer.py, contrib.py, layout_tools.py, server.py
 ├── docs/                      # Tài liệu chuyên sâu (prompts, architecture, authoring_guide)
-├── tests/                     # test_cli.py, test_indexer.py, test_skill_routing.py, test_layout_tools.py
+├── tests/                     # test_cli.py, test_indexer.py, test_skill_routing.py, test_contrib.py, test_layout_tools.py
 └── knowledge_base/, skills/, INSTRUCTIONS.md, synonyms.yaml  # (Ignored trên Git) Dữ liệu riêng của từng team
 ```
 

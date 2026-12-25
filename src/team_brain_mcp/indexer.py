@@ -101,6 +101,15 @@ def _ensure_list(val: Any) -> list[str]:
     return [str(val).strip()]
 
 
+def _parse_search_weight(val: Any) -> float:
+    """Frontmatter search_weight in (0, 1]: below 1 ranks a lookup listing after explanatory docs."""
+    try:
+        weight = float(val)
+    except (TypeError, ValueError):
+        return 1.0
+    return weight if 0.0 < weight <= 1.0 else 1.0
+
+
 def _parse_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]:
     """Split optional YAML frontmatter from Markdown body text, stripping UTF-8 BOM if present."""
     cleaned = raw_text.lstrip("\ufeff")
@@ -395,7 +404,7 @@ def _build_fts_queries(
 class Indexer:
     """Persistent or in-memory SQLite FTS5 + Code Sample + GraphRAG indexer."""
 
-    SCHEMA_VERSION = "5"
+    SCHEMA_VERSION = "6"
 
     def __init__(self, db_path: Path | str | None = ":memory:") -> None:
         self.db_path_str = ":memory:" if db_path is None else str(db_path)
@@ -452,7 +461,7 @@ class Indexer:
         meta_cols = {
             str(r[1]) for r in cur.execute("PRAGMA table_info(metadata)").fetchall()
         }
-        if meta_cols and "when_to_use" not in meta_cols:
+        if meta_cols and not {"when_to_use", "search_weight"} <= meta_cols:
             cur.execute("DROP TABLE IF EXISTS metadata")
         cur.executescript(
             """
@@ -468,7 +477,8 @@ class Indexer:
                 summary TEXT NOT NULL,
                 tags TEXT NOT NULL,
                 raw_content TEXT NOT NULL,
-                when_to_use TEXT NOT NULL DEFAULT ''
+                when_to_use TEXT NOT NULL DEFAULT '',
+                search_weight REAL NOT NULL DEFAULT 1.0
             );
 
             -- Skill selection index: one row per skill, ranked by get_skill / find_skills.
@@ -639,10 +649,19 @@ class Indexer:
 
                 cur.execute(
                     """
-                    INSERT INTO metadata (doc_id, category, title, summary, tags, raw_content, when_to_use)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO metadata (doc_id, category, title, summary, tags, raw_content, when_to_use, search_weight)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (doc_id, category, title, summary, tags_str, raw_text, when_to_use),
+                    (
+                        doc_id,
+                        category,
+                        title,
+                        summary,
+                        tags_str,
+                        raw_text,
+                        when_to_use,
+                        _parse_search_weight(meta.get("search_weight")),
+                    ),
                 )
 
                 if category == "skills":
@@ -961,10 +980,13 @@ class Indexer:
                 chunks_fts.tags AS fts_tags,
                 c.content,
                 snippet(chunks_fts, 6, '', '', '...', 24) AS snippet,
+                m.search_weight AS search_weight,
                 bm25(chunks_fts, 0.0, 0.0, 0.0, 2.5, 6.0, 3.0, 4.0, 3.5) AS raw_bm25
             FROM chunks_fts
             JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id
+            JOIN metadata m ON m.doc_id = c.doc_id
             WHERE chunks_fts MATCH ?
+            AND (m.search_weight < 1.0) = ?
             {extra_sql}
             ORDER BY raw_bm25 ASC
             LIMIT ?
@@ -973,18 +995,20 @@ class Indexer:
         seen_ids: set[str] = set()
         candidates: list[sqlite3.Row] = []
 
-        for row in self.conn.execute(sql, [and_q, *extra_params, candidate_limit]).fetchall():
-            cid = str(row["chunk_id"])
-            if cid not in seen_ids:
-                seen_ids.add(cid)
-                candidates.append(row)
-
-        if len(candidates) < candidate_limit and or_q != and_q:
-            for row in self.conn.execute(sql, [or_q, *extra_params, candidate_limit]).fetchall():
-                cid = str(row["chunk_id"])
-                if cid not in seen_ids:
-                    seen_ids.add(cid)
-                    candidates.append(row)
+        # Low-weight listings get their own candidate pool so they cannot crowd out explanatory docs.
+        for low_weight in (0, 1):
+            pool = 0
+            for match_q in dict.fromkeys((and_q, or_q)):
+                if pool >= candidate_limit:
+                    break
+                for row in self.conn.execute(
+                    sql, [match_q, low_weight, *extra_params, candidate_limit]
+                ).fetchall():
+                    cid = str(row["chunk_id"])
+                    if cid not in seen_ids:
+                        seen_ids.add(cid)
+                        candidates.append(row)
+                        pool += 1
 
         if not candidates:
             return []
@@ -1066,6 +1090,7 @@ class Indexer:
                 )
                 * (0.25 + 0.75 * coverage_ratio)
                 * stub_factor
+                * float(row["search_weight"])
             )
 
             reranked.append(

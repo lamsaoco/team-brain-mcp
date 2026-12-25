@@ -402,3 +402,25 @@ def test_wal_is_truncated_after_rebuild_and_survives_a_busy_reader(tmp_path: Pat
     finally:
         other.close()
         idx.close()
+
+
+def test_search_weight_ranks_listings_after_explanations(tmp_path: Path) -> None:
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir()
+    body = "## Stock transfer rules\nStock transfer rules between warehouses.\n"
+    listing = "".join(f"### Stock transfer {i}\nStock transfer rules listing row {i}.\n" for i in range(60))
+    (kb / "guide.md").write_text(f"---\ntitle: Guide\n---\n{body}", encoding="utf-8")
+    (kb / "listing.md").write_text(
+        f"---\ntitle: Stock transfer rules\nsearch_weight: 0.3\ntags: [listing]\n---\n{listing}", encoding="utf-8"
+    )
+    (kb / "broken.md").write_text("---\ntitle: Broken\nsearch_weight: abc\n---\nzebra crossing\n", encoding="utf-8")
+    indexer = Indexer(":memory:")
+    indexer.rebuild(tmp_path)
+
+    hits = indexer.search_chunks("stock transfer rules", limit=5)
+    assert hits[0]["doc_id"] == "knowledge_base/guide.md"
+    # Low-weight chunks still show up, both in a plain search and when filtered by tag.
+    assert any(h["doc_id"].endswith("listing.md") for h in hits)
+    assert indexer.search_chunks("stock transfer rules", tag="listing", limit=3)
+    # An invalid value falls back to the normal weight.
+    assert indexer.search_chunks("zebra crossing")[0]["doc_id"].endswith("broken.md")

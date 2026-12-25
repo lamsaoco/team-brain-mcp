@@ -84,6 +84,7 @@ SELECT 1;
 Mỗi file trong `knowledge_base/` khai thêm trong frontmatter:
 
 - `source: manual` (viết tay) hoặc `source: db_autogen` (sinh bằng script từ CSDL). File `db_autogen` có thể bị ghi đè khi sinh lại, nên không viết tri thức tay vào đó.
+- `search_weight: 0.5` (tùy chọn, trong khoảng 0–1, mặc định 1): dành cho danh mục tra cứu dài. Giá trị dưới 1 xếp danh mục sau tài liệu giải thích; tra thẳng danh mục bằng tham số `tag`.
 - `last_verified: YYYY-MM-DD`: ngày gần nhất đối chiếu **cả file** với hệ thống thật. Chưa rõ thì bỏ trống, không điền phỏng đoán. Sửa một đoạn nhỏ thì ghi ngày ngay tại đoạn đó, không đổi trường này.
 
 Khung gợi ý cho file mới trong `engines/` (bỏ mục không có nội dung):
@@ -279,7 +280,7 @@ uv run pytest -v
 ```
 - `tests/test_cli.py`: Lệnh `init`, cờ `--lan`, `_detect_lan_ip()` và CWD fallback.
 - `tests/test_indexer.py`: `normalize_vi`, tách chunk + context, escape FTS5, Code Search, GraphRAG chống chu trình, `DataSyncer` cooldown, và Persistent SQLite WAL.
-- `tests/test_skill_routing.py`: `when_to_use`, `find_skills`/`get_skill`, `recommended_skill`, prompt/resource, usage log và nâng cấp DB schema v4 → v5.
+- `tests/test_skill_routing.py`: `when_to_use`, `find_skills`/`get_skill`, `recommended_skill`, prompt/resource, usage log và nâng cấp DB schema.
 - `tests/test_contrib.py`: gửi, xuất file, gộp, từ chối, quyền duyệt, che mật khẩu.
 - `tests/test_layout_tools.py`: 5 Layout Tools và kiểm tra đăng ký trên server.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from team_brain_mcp import server
-from team_brain_mcp.indexer import Indexer
+from team_brain_mcp.indexer import Indexer, _build_query_plan
 from team_brain_mcp.sync import DataSyncer
 
 
@@ -122,6 +122,12 @@ def test_custom_synonyms_yaml_improves_search(tmp_path: Path) -> None:
     hits = idx.search_chunks("xuat bill cho kh", limit=3)
     assert hits and hits[0]["doc_id"] == "knowledge_base/billing.md"
     idx.close()
+
+
+def test_phrase_synonyms_match_whole_words_only() -> None:
+    plan = lambda q: _build_query_plan(q, phrase_synonyms={"no cu": ["debt"]}, token_synonyms={})[1]  # noqa: E731
+    assert "debt" in plan("Nợ cũ, xem ở đâu")
+    assert "debt" not in plan("no cua khach")
 
 
 def test_should_enable_layout_tools_auto_and_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

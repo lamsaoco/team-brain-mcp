@@ -483,6 +483,7 @@ def search_knowledge(
         query=query,
         category=category,
         hits=len(hits),
+        top=list(dict.fromkeys(h["chunk_id"] for h in hits[:3])),
         recommended_skill=recommended["name"] if recommended else None,
     )
     # chunk_id already contains the document path; title, tags and score only cost tokens here.

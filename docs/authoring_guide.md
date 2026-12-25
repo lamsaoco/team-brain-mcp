@@ -145,7 +145,7 @@ thiết kế kiến trúc -> solution-architect | viết/review code -> code-rev
 Đặt file `<KB_DATA_DIR>/synonyms.yaml` để dạy thêm từ viết tắt, tên gọi nội bộ hoặc từ lóng của ngành bạn cho bộ tìm kiếm FTS5 (tự động gộp vào bộ từ điển mặc định và tự nạp lại trong vòng `15s` khi sửa file):
 
 ```yaml
-# Mở rộng theo cụm từ (khớp khi cụm từ xuất hiện trong câu hỏi)
+# Mở rộng theo cụm từ (khớp nguyên từ, không phân biệt dấu)
 phrases:
   "chot so": ["khoa so", "period_closing"]
   "len don": ["sales_order", "tao don hang"]
@@ -223,7 +223,7 @@ Các hàm thuần xử lý văn bản/JSON (không kết nối DB, không ghi fi
 | `KB_ADMIN` | *(tắt)* | `1` = như `--admin`: mở `review_knowledge` (bị bỏ qua khi chạy HTTP). |
 | `KB_CONTRIB_DIR` | *(xem mục Đề xuất sửa kho gốc)* | Thư mục lưu đề xuất. |
 | `KB_USER` | Tài khoản máy | Tên ghi trên đề xuất khi nhiều người dùng chung một tài khoản. |
-| `KB_USAGE_LOG` | `<thư mục DB>/usage_log.jsonl` | Nhật ký gọi tool (đặt `0` để tắt; không ghi nội dung tài liệu). |
+| `KB_USAGE_LOG` | `<thư mục DB>/usage_log.jsonl` | Nhật ký gọi tool, gồm câu hỏi và 3 mục đầu mà `search_knowledge` trả về (đặt `0` để tắt; không ghi nội dung tài liệu). |
 
 ### 4.2. Các kịch bản cấu hình JSON nâng cao
 

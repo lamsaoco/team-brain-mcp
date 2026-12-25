@@ -312,8 +312,10 @@ def _build_query_plan(
 
     # Inject phrase-level synonyms as extra OR-compatible concept groups.
     extra_phrase_terms: list[list[str]] = []
+    padded_query = f" {' '.join(TOKEN_RE.findall(norm_query))} "
     for phrase, syns in active_phrases.items():
-        if phrase in norm_query:
+        # Whole words only: "no cu" must not fire inside "no cua".
+        if f" {phrase} " in padded_query:
             extra_phrase_terms.append(syns)
 
     for raw_tok in kept_tokens:

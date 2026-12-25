@@ -152,6 +152,8 @@ def test_usage_log_written_when_enabled(srv: Indexer, tmp_path: Path, monkeypatc
     records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert [r["tool"] for r in records] == ["get_skill", "search_knowledge"]
     assert records[0]["picked"] == ["wizard-builder"]
+    assert len(records[1]["top"]) == min(3, records[1]["hits"])
+    assert all("#" in chunk_id for chunk_id in records[1]["top"])
 
 
 def test_v4_database_is_upgraded_on_open(tmp_path: Path) -> None:

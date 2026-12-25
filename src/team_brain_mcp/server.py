@@ -48,15 +48,15 @@ _LAYOUT_TOOL_NAMES = (
     "find_layout_examples",
 )
 
-mcp = MCPServer(name=outbox.SERVER_NAME, instructions=SERVER_INSTRUCTIONS)
+
+class _Server(MCPServer):
+    def streamable_http_app(self, **kwargs: Any) -> Any:
+        app = super().streamable_http_app(**kwargs)
+        app.add_middleware(apps.SetupPage)
+        return app
 
 
-@mcp.custom_route("/", methods=["GET"])
-async def _setup_page(request: Any) -> Any:
-    """LAN server: whoever opens the address in a browser sees how to add it to the AI apps."""
-    from starlette.responses import HTMLResponse
-
-    return HTMLResponse(apps.setup_page(request.headers.get("host", "")))
+mcp = _Server(name=outbox.SERVER_NAME, instructions=SERVER_INSTRUCTIONS)
 
 
 def load_server_instructions(data_dir: Path | None = None) -> str:

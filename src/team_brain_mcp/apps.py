@@ -1,7 +1,7 @@
 """Put this server into the AI apps, so that installing stays one step.
 
 - `add_to_apps`: `team-brain-mcp install` writes the entry into the settings of every AI app it finds.
-- `setup_page`: what a colleague sees on opening the address of the LAN server in a browser.
+- `SetupPage`: what a colleague sees on opening the address of the LAN server in a browser.
 """
 
 from __future__ import annotations
@@ -172,3 +172,20 @@ def setup_page(host: str) -> str:
         "vscode": "vscode:mcp/install?" + quote(json.dumps({"name": NAME, "type": "http", "url": url}), safe=""),
     }
     return _PAGE.substitute({key: html.escape(value) for key, value in values.items()})
+
+
+class SetupPage:
+    """ASGI layer: browsers get the page, with or without /mcp in the address; MCP clients pass through."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and scope["method"] == "GET" and scope["path"].rstrip("/") in ("", "/mcp"):
+            headers = {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
+            if scope["path"] == "/" or "text/html" in headers.get("accept", ""):
+                from starlette.responses import HTMLResponse
+
+                await HTMLResponse(setup_page(headers.get("host", "")))(scope, receive, send)
+                return
+        await self.app(scope, receive, send)

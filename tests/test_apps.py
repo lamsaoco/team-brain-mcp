@@ -107,3 +107,6 @@ def test_page_of_the_lan_server() -> None:
     query = parse_qs(urlsplit("cursor:" + links["cursor"]).query)
     assert query["name"] == [apps.NAME] and json.loads(base64.b64decode(query["config"][0])) == {"url": url}
     assert "<b>" not in apps.setup_page("<b>x")
+    browser = {"host": "may-chu:8765", "accept": "text/html,*/*;q=0.8"}
+    assert client.get("/mcp", headers=browser).text == page.text  # whichever address was passed on
+    assert client.get("/khac", headers=browser).status_code == 404

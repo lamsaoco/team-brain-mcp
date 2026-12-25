@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -401,6 +403,10 @@ def _build_fts_queries(
     return and_q, or_q
 
 
+class _Connection(sqlite3.Connection):
+    """Plain connection that can be tracked with a weak reference."""
+
+
 class Indexer:
     """Persistent or in-memory SQLite FTS5 + Code Sample + GraphRAG indexer."""
 
@@ -413,8 +419,11 @@ class Indexer:
             resolved.parent.mkdir(parents=True, exist_ok=True)
             self.db_path_str = str(resolved)
 
-        self.conn = sqlite3.connect(self.db_path_str, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
-        self.conn.row_factory = sqlite3.Row
+        self._local = threading.local()
+        self._connections: weakref.WeakSet[_Connection] = weakref.WeakSet()
+        self._connections_lock = threading.Lock()
+        # An in-memory DB lives inside one connection, so every thread has to share it.
+        self._shared_conn = self._connect() if self.db_path_str == ":memory:" else None
         if self.db_path_str != ":memory:":
             self.conn.execute("PRAGMA journal_mode = WAL;")
             self.conn.execute("PRAGMA synchronous = NORMAL;")
@@ -430,6 +439,29 @@ class Indexer:
         stored_dir = self.get_state("data_dir")
         if stored_dir:
             self.load_synonyms(Path(stored_dir))
+
+    def _connect(self) -> _Connection:
+        conn = sqlite3.connect(
+            self.db_path_str, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000, factory=_Connection
+        )
+        conn.row_factory = sqlite3.Row
+        with self._connections_lock:
+            self._connections.add(conn)
+        return conn
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """Connection of the calling thread.
+
+        HTTP requests run in worker threads; sharing one connection made simultaneous
+        searches fail with sqlite3.InterfaceError. WAL lets each thread read on its own.
+        """
+        if self._shared_conn is not None:
+            return self._shared_conn
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._local.conn = self._connect()
+        return conn
 
     def load_synonyms(self, data_dir: Path) -> None:
         """Load built-in synonyms merged with optional <data_dir>/synonyms.yaml."""
@@ -452,8 +484,11 @@ class Indexer:
             return False
 
     def close(self) -> None:
-        """Close the underlying SQLite connection."""
-        self.conn.close()
+        """Close the SQLite connections of all threads."""
+        with self._connections_lock:
+            connections = list(self._connections)
+        for conn in connections:
+            conn.close()
 
     def _init_schema(self) -> None:
         cur = self.conn.cursor()

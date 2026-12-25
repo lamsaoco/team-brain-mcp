@@ -323,6 +323,37 @@ class Store:
         except Exception:  # a reminder must never break a search
             return ""
 
+    # -- requests that travel to the company server (see outbox.py) ------------
+    def unsent(self) -> list[dict[str, Any]]:
+        """Pending requests the server has neither received nor refused."""
+        state = self._state()
+        skip = set(state.get("sent") or []) | set(state.get("refused") or {})
+        return [e for e in self.load("pending") if e["id"] not in skip]
+
+    def sent_waiting(self) -> list[dict[str, Any]]:
+        sent = set(self._state().get("sent") or [])
+        return [e for e in self.load("pending") if e["id"] in sent and e.get("author")]
+
+    def refused(self) -> dict[str, str]:
+        """Requests the server refused, with its reason; they stay here and in the hand-over file."""
+        return dict(self._state().get("refused") or {})
+
+    def mark_sent(self, rid: str, refused: str = "") -> None:
+        with _lock:
+            state = self._state()
+            if refused:
+                self._state({"refused": dict(state.get("refused") or {}) | {rid: refused[:300]}})
+            else:
+                now = dt.datetime.now().isoformat(timespec="minutes")
+                self._state({"sent": sorted({*(state.get("sent") or []), rid}), "sent_at": now})
+
+    def settle(self, rid: str, state: str, note: str) -> None:
+        """Record the keeper's decision on a request sent earlier."""
+        with _lock:
+            entry = self.get(rid)
+            if entry and entry["state"] == "pending" and state in ("accepted", "rejected"):
+                self._close(entry, state, note)
+
     # -- the keeper's side ---------------------------------------------------
     def import_files(self, source: Path) -> dict[str, Any]:
         """Queue the requests of hand-over files (one file or a folder of them)."""

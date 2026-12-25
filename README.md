@@ -111,6 +111,8 @@ Sau đó gửi lại cho tôi đúng đoạn JSON chứa IP LAN để gửi cho 
 ```
 Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi bạn thêm/sửa file `.md` trong `D:\MyTeamBrain\knowledge_base\` hoặc `skills\`, server tự cập nhật sau `15s`.
 
+> **Máy hay mất mạng:** `uvx` hỏi GitHub mỗi lần mở, không vào được thì MCP báo lỗi. Sau lần chạy đầu, thêm `"--offline",` ngay trước `"--from"`. Khi muốn lên bản mới, chạy một lần `uvx --refresh --from <link ở trên> team-brain-mcp --help`.
+
 ---
 
 ## Đổi Kho tri thức nhanh & Chia sẻ phòng ban (`--lan`)
@@ -122,6 +124,8 @@ Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi 
   uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --lan --data-dir "D:\MyTeamBrain"
   ```
   Server tự dò IP LAN và in sẵn đoạn JSON (`http://<IP>:8765/mcp`) để gửi cho đồng nghiệp dán vào ứng dụng AI.
+  Chạy lâu dài trên máy chủ riêng (tự khởi động, mở cổng, sao lưu): **[docs/server_setup.md](docs/server_setup.md)**.
+- **Đồng nghiệp nối vào (dán link, hoặc cài trên máy để dùng cả khi mất mạng công ty), kèm prompt cho AI Agent:** **[docs/client_setup.md](docs/client_setup.md)**. Kho cho cách cài trên máy là một file zip do người quản trị đóng gói (`pack`) và tự gửi; máy chủ không cho tải kho.
 
 ---
 
@@ -130,6 +134,7 @@ Lưu file và **Reload MCP** (hoặc khởi động lại ứng dụng AI). Khi 
 | Cách chạy | Người dùng | Người quản trị |
 |---|---|---|
 | **Riêng từng máy** | Kinh nghiệm lưu trên máy mình. Nói "xuất file kinh nghiệm" để lấy file `KINH_NGHIEM_<người>_<máy>.md` rồi gửi đi; AI nhắc sau 7 ngày nếu chưa gửi. | Nói "gộp file kinh nghiệm ở <thư mục>", xem từng mục rồi quyết định. |
+| **Cài trên máy từ file kho (`install`)** | Lưu trên máy, tự gửi vào hàng chờ khi vào được máy chủ; tự nhận kết quả duyệt. | Nói "duyệt đề xuất". |
 | **LAN (`--lan`)** | Đề xuất vào thẳng hàng chờ trên máy chủ; hỏi lại được kết quả và lý do. | Nói "duyệt đề xuất". |
 
 Người quản trị thêm `--admin` vào cấu hình MCP **trên máy mình** và trỏ `--data-dir` tới kho gốc. Máy chủ LAN không có đăng nhập nên không bao giờ mở công cụ duyệt, kể cả khi bật `--admin`; tên người gửi là do họ tự khai.
@@ -141,6 +146,8 @@ Người quản trị thêm `--admin` vào cấu hình MCP **trên máy mình** 
 ```text
 team-brain-mcp init [DIR]                     # Tạo khung knowledge_base/ + skills/ mẫu & in JSON
 team-brain-mcp [--data-dir DIR] [--lan] [--port 8765] [--transport stdio|streamable-http] [--admin]
+team-brain-mcp pack --data-dir DIR [--send-to http://<SERVER>:8765] [--no-layouts]   # Quản trị: đóng gói kho thành 1 file zip
+team-brain-mcp install FILE.zip               # Đồng nghiệp: cài hoặc cập nhật kho từ file đó & in JSON
 ```
 
 | Nhóm | Công cụ MCP | Vai trò tóm tắt |
@@ -167,9 +174,9 @@ team-brain-mcp/
 ├── LICENSE                    # MIT License
 ├── .github/workflows/ci.yml   # GitHub Actions CI tự chạy pytest khi push/PR
 ├── pyproject.toml / uv.lock   # Đóng gói hatchling & khóa dependencies
-├── src/team_brain_mcp/        # sync.py, indexer.py, contrib.py, layout_tools.py, server.py
+├── src/team_brain_mcp/        # sync.py, indexer.py, contrib.py, outbox.py, package.py, layout_tools.py, server.py
 ├── docs/                      # Tài liệu chuyên sâu (prompts, architecture, authoring_guide)
-├── tests/                     # test_cli.py, test_indexer.py, test_skill_routing.py, test_contrib.py, test_layout_tools.py
+├── tests/                     # test_cli.py, test_indexer.py, test_skill_routing.py, test_contrib.py, test_outbox.py, test_package.py, test_layout_tools.py
 └── knowledge_base/, skills/, INSTRUCTIONS.md, synonyms.yaml  # (Ignored trên Git) Dữ liệu riêng của từng team
 ```
 

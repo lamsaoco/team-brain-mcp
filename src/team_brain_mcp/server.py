@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -22,7 +23,7 @@ except ImportError:  # pragma: no cover - compatibility with mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     TransportSecuritySettings = None  # type: ignore[assignment,misc]
 
-from team_brain_mcp import contrib, layout_tools
+from team_brain_mcp import contrib, layout_tools, outbox, package
 from team_brain_mcp.indexer import Indexer
 from team_brain_mcp.sync import get_default_syncer, reset_default_syncer
 
@@ -47,7 +48,7 @@ _LAYOUT_TOOL_NAMES = (
     "find_layout_examples",
 )
 
-mcp = MCPServer(name="TeamBrainMCP", instructions=SERVER_INSTRUCTIONS)
+mcp = MCPServer(name=outbox.SERVER_NAME, instructions=SERVER_INSTRUCTIONS)
 
 
 def load_server_instructions(data_dir: Path | None = None) -> str:
@@ -118,6 +119,8 @@ def _configure_layout_tools(
 # Who runs this server. shared = one HTTP server for many people; keeper = may merge change requests.
 _shared_mode = False
 _keeper_mode = False
+# Set when the installed package says where change requests go (see package.py).
+_outbox: outbox.Outbox | None = None
 
 
 def _configure_roles(transport: str, admin: bool) -> None:
@@ -131,6 +134,21 @@ def _configure_roles(transport: str, admin: bool) -> None:
             mcp.remove_tool("review_knowledge")
         except Exception:
             pass
+
+
+def _configure_outbox(active_dir: Path) -> None:
+    """Personal install from a package with a server address: requests travel there by themselves."""
+    global _outbox
+    _outbox = None
+    address = package.read_info(active_dir).get("send_to", "")
+    if _shared_mode or _keeper_mode or not address:
+        return
+    try:
+        _outbox = outbox.Outbox(address)
+    except ValueError as exc:
+        print(f"[team-brain-mcp] {package.INFO_NAME}: {exc}", file=sys.stderr)
+        return
+    _outbox.start(_contrib_store())
 
 
 def _contrib_store() -> contrib.Store:
@@ -683,6 +701,9 @@ def propose_knowledge(
         step = "Tell the user it is waiting for the keeper, and give them the id."
     elif _keeper_mode:
         step = "Queued. This user is the keeper: use review_knowledge when they want to decide."
+    elif _outbox is not None:
+        _outbox.wake()
+        step = "Saved on this machine; it goes to the keeper's queue by itself once the company server is reachable."
     else:
         step = "Saved on this machine. Tell the user my_knowledge_requests gives the file to send to the keeper."
     return _compact_json({"id": rid, "state": state, "kind": kind, "similar_existing": similar, "next_step": step})
@@ -713,6 +734,19 @@ def my_knowledge_requests(author: str = "", sent: bool = False) -> str:
         out = store.hand_over(sent=sent)
     except OSError as exc:
         return _compact_json({"error": str(exc)})
+    if _outbox is not None:
+        _outbox.wake()
+        out["not_sent_yet"] = [e["title"] for e in store.unsent()]
+        out["waiting_for_keeper"] = [e["title"] for e in store.sent_waiting()]
+        out["refused_by_server"] = store.refused()
+        out["decided"] = [
+            {k: e[k] for k in ("title", "state", "note") if e.get(k)} for e in store.load("accepted", "rejected")
+        ]
+        out["next_step"] = (
+            "Report these states. Requests travel by themselves on the company network; give the user the file to "
+            "send by hand only when something was refused or they cannot reach that network."
+        )
+        return _compact_json(out)
     if not out["entries"]:
         out["next_step"] = "Nothing recorded yet."
     elif not sent:
@@ -1093,6 +1127,15 @@ def _detect_lan_ip() -> str:
     return "127.0.0.1"
 
 
+def _uvx_command() -> str:
+    """Full path of uvx: an AI client that was open before uv got installed does not find it by name."""
+    found = shutil.which("uvx")
+    if not found and (uv := os.environ.get("UV")):  # set by uv for the programs it starts
+        beside = Path(uv).with_name("uvx.exe" if os.name == "nt" else "uvx")
+        found = str(beside) if beside.is_file() else None
+    return Path(found).as_posix() if found else "uvx"
+
+
 def init_workspace(target_dir: Path, repo_url: str = DEFAULT_REPO_URL) -> dict[str, Any]:
     """Initialize a portable knowledge_base/ + skills/ directory with starter templates."""
     target = target_dir.expanduser().resolve()
@@ -1173,9 +1216,65 @@ def _run_init_cli(argv: list[str]) -> None:
     print(f"  {result['lan_command']}")
 
 
+def _run_pack_cli(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(
+        prog="team-brain-mcp pack",
+        description="Keeper: put the knowledge base in one zip file to give to colleagues who install it.",
+    )
+    parser.add_argument("--data-dir", default="", help="Folder with knowledge_base/ and skills/ (default: KB_DATA_DIR).")
+    parser.add_argument("--out", default=".", help="Folder for the zip file (default: current directory).")
+    parser.add_argument("--send-to", default="", help="Company server that receives change requests: http://<server>:8765")
+    parser.add_argument("--no-layouts", action="store_true", help="Leave the layout samples out (much smaller).")
+    args = parser.parse_args(argv)
+    root = Path(args.data_dir).expanduser().resolve() if args.data_dir else get_default_syncer().active_dir
+    try:
+        out = package.pack(root, Path(args.out).expanduser().resolve(), args.send_to, layouts=not args.no_layouts)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"error: {exc}\n")
+    print(f"Package : {out} ({out.stat().st_size / 1e6:.1f} MB)")
+    print(f"Source  : {root}")
+    print("It holds the whole knowledge base: give it only to people who may have it.")
+
+
+def _run_install_cli(argv: list[str]) -> None:
+    global _indexer
+    parser = argparse.ArgumentParser(
+        prog="team-brain-mcp install",
+        description="Install the knowledge base from the zip file the keeper gave you, or update it with a newer one.",
+    )
+    parser.add_argument("file", help="The zip file, e.g. team-brain-kb_20261225.zip")
+    args = parser.parse_args(argv)
+    try:
+        done = package.install(Path(args.file.strip().strip('"')).expanduser())
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"error: {exc}\n")
+    # Build the search index now, so that the AI client starts at once.
+    os.environ["KB_DATA_DIR"] = str(done["folder"])
+    reset_default_syncer()
+    _ensure_fresh_index(force=True)
+    assert _indexer is not None
+    kinds = [d["category"] for d in _indexer.list_catalog()]
+    _indexer.close()
+    _indexer = None
+    # Without --offline uvx asks GitHub at every start and fails where it cannot. Run through uvx (UV is
+    # set), this command has just filled the cache that --offline needs.
+    offline = ["--offline"] if os.environ.get("UV") else []
+    server_args = [*offline, "--from", DEFAULT_REPO_URL, "team-brain-mcp", "--data-dir", "~/.team-brain-mcp/kb"]
+    config = {"mcpServers": {"team-brain-mcp": {"command": _uvx_command(), "args": server_args}}}
+    print("=== Knowledge base installed ===")
+    print(f"Edition  : {done.get('packed_at', '')[:10] or 'unknown date'}")
+    print(f"Content  : {kinds.count('knowledge_base')} documents, {kinds.count('skills')} skills")
+    print(f"Folder   : {done['folder']}")
+    if done.get("send_to"):
+        print(f"Requests : your change requests go to {done['send_to']} when it is reachable")
+    print("\nFirst install only: add this to the MCP config of your AI client, then reload it.")
+    print("(Already added? The new documents are picked up by themselves; reload to run a newer program too.)")
+    print(json.dumps(config, ensure_ascii=False, indent=2))
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run team-brain-mcp server (or run `team-brain-mcp init <dir>` to create a new KB folder)."
+        description="Run team-brain-mcp server. Other commands: init (new KB folder), pack and install (KB as a zip file)."
     )
     parser.add_argument(
         "--transport",
@@ -1237,8 +1336,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point for team-brain-mcp."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] == "init":
-        _run_init_cli(raw_argv[1:])
+    commands = {"init": _run_init_cli, "pack": _run_pack_cli, "install": _run_install_cli}
+    if raw_argv and raw_argv[0] in commands:
+        if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")  # paths may hold Vietnamese names
+        commands[raw_argv[0]](raw_argv[1:])
         return
 
     args = _parse_args(raw_argv)
@@ -1261,6 +1363,7 @@ def main(argv: list[str] | None = None) -> None:
         disable_flag=args.disable_layout_tools,
     )
     _configure_roles(args.transport, args.admin)
+    _configure_outbox(active_dir)
     if _indexer is not None and not _indexer.list_catalog():
         print(
             f"[team-brain-mcp] No Markdown files found in '{active_dir}'. "

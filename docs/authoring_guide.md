@@ -183,7 +183,7 @@ tokens:
 | Tool | Tham số | Công dụng & Lưu ý sử dụng |
 |---|---|---|
 | `propose_knowledge` | `title`, `content`, `reason`, `target_doc`, `section?`, `old_text?`, `evidence?`, `author?` | Gửi đề xuất thêm, sửa (`old_text` phải khớp đúng một chỗ) hoặc tạo tài liệu mới. Không đổi kho. Tự che mật khẩu, token. LAN bắt buộc `author`. |
-| `my_knowledge_requests` | `author?`, `sent: bool = False` | Chạy riêng: xuất file `KINH_NGHIEM_*.md`, đánh dấu đã gửi. LAN: trạng thái và lý do quyết định. |
+| `my_knowledge_requests` | `author?`, `sent: bool = False` | Chạy riêng: xuất file `KINH_NGHIEM_*.md`, đánh dấu đã gửi. Cài từ file kho có địa chỉ máy chủ: mục chưa gửi, đang chờ, đã quyết định. LAN: trạng thái và lý do quyết định. |
 | `review_knowledge` | `action`, `ids?`, `note?`, `source?` | `list`, `show`, `import`, `accept`, `reject`. Chỉ có khi chạy `stdio` với `--admin`. `accept` lưu bản cũ vào `_contrib/replaced/`. |
 
 **Nơi lưu:** chạy riêng ở `~/.team-brain-mcp/contrib/`; quản trị và máy chủ LAN ở `<KB_DATA_DIR>/_contrib/` (`pending/`, `accepted/`, `rejected/`, `replaced/`). Kho lấy từ `KB_REPO_URL` chỉ là bản sao nên không cho gộp; quản trị gộp ở thư mục gốc rồi đẩy lên Git.
@@ -282,6 +282,8 @@ uv run pytest -v
 - `tests/test_indexer.py`: `normalize_vi`, tách chunk + context, escape FTS5, Code Search, GraphRAG chống chu trình, `DataSyncer` cooldown, và Persistent SQLite WAL.
 - `tests/test_skill_routing.py`: `when_to_use`, `find_skills`/`get_skill`, `recommended_skill`, prompt/resource, usage log và nâng cấp DB schema.
 - `tests/test_contrib.py`: gửi, xuất file, gộp, từ chối, quyền duyệt, che mật khẩu.
+- `tests/test_package.py`: đóng gói, cài và cập nhật kho từ file zip.
+- `tests/test_outbox.py`: đề xuất tự gửi về máy chủ, mất mạng thì giữ lại.
 - `tests/test_layout_tools.py`: 5 Layout Tools và kiểm tra đăng ký trên server.
 
 ### Xử lý sự cố nhanh

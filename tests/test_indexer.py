@@ -424,3 +424,27 @@ def test_search_weight_ranks_listings_after_explanations(tmp_path: Path) -> None
     assert indexer.search_chunks("stock transfer rules", tag="listing", limit=3)
     # An invalid value falls back to the normal weight.
     assert indexer.search_chunks("zebra crossing")[0]["doc_id"].endswith("broken.md")
+
+
+def test_simultaneous_searches_while_rebuilding(tmp_path: Path) -> None:
+    """Regression: a connection shared by the HTTP worker threads raised sqlite3.InterfaceError."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir()
+    for i in range(30):
+        kb.joinpath(f"doc_{i}.md").write_text(
+            f"---\ntitle: Doc {i}\n---\n# Doc {i}\n## Ledger\nstock ledger costing {i}\n", encoding="utf-8"
+        )
+    idx = Indexer(db_path=tmp_path / "kb.db")
+    idx.rebuild(tmp_path)
+
+    def search(i: int) -> int:
+        return len(idx.search_chunks("stock ledger costing", limit=1 + i % 5))
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futures = [pool.submit(search, i) for i in range(400)]
+        for _ in range(3):
+            idx.rebuild(tmp_path)
+        assert all(f.result() > 0 for f in futures)
+    idx.close()

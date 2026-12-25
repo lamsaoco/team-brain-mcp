@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover - compatibility with mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     TransportSecuritySettings = None  # type: ignore[assignment,misc]
 
-from team_brain_mcp import contrib, layout_tools, outbox, package
+from team_brain_mcp import apps, contrib, layout_tools, outbox, package
 from team_brain_mcp.indexer import Indexer
 from team_brain_mcp.sync import get_default_syncer, reset_default_syncer
 
@@ -49,6 +49,14 @@ _LAYOUT_TOOL_NAMES = (
 )
 
 mcp = MCPServer(name=outbox.SERVER_NAME, instructions=SERVER_INSTRUCTIONS)
+
+
+@mcp.custom_route("/", methods=["GET"])
+async def _setup_page(request: Any) -> Any:
+    """LAN server: whoever opens the address in a browser sees how to add it to the AI apps."""
+    from starlette.responses import HTMLResponse
+
+    return HTMLResponse(apps.setup_page(request.headers.get("host", "")))
 
 
 def load_server_instructions(data_dir: Path | None = None) -> str:
@@ -1236,18 +1244,41 @@ def _run_pack_cli(argv: list[str]) -> None:
     print("It holds the whole knowledge base: give it only to people who may have it.")
 
 
+_APP_STATES = {
+    "added": "đã thêm",
+    "changed": "đã cập nhật",
+    "same": "đã có sẵn",
+    "other": "giữ nguyên, vì đang dùng một kho khác",
+    "failed": "chưa thêm được, hãy dán tay đoạn bên dưới",
+}
+
+
 def _run_install_cli(argv: list[str]) -> None:
     global _indexer
     parser = argparse.ArgumentParser(
         prog="team-brain-mcp install",
-        description="Install the knowledge base from the zip file the keeper gave you, or update it with a newer one.",
+        description="Install the knowledge base from the zip file the keeper gave you and add it to the AI apps "
+        "on this computer. Run it again with a newer file to update.",
     )
-    parser.add_argument("file", help="The zip file, e.g. team-brain-kb_20261225.zip")
+    parser.add_argument(
+        "file",
+        nargs="?",
+        default="",
+        help="The zip file (default: the latest team-brain-kb_*.zip in Downloads, on the Desktop or here).",
+    )
+    parser.add_argument("--manual", action="store_true", help="Do not touch the AI apps, print the MCP config instead.")
     args = parser.parse_args(argv)
+    source = Path(args.file.strip().strip('"')).expanduser() if args.file else package.newest()
+    if source is None:
+        parser.exit(
+            1,
+            "Không thấy file team-brain-kb_*.zip trong Downloads, Desktop hay thư mục hiện tại.\n"
+            'Lưu file kho vào Downloads rồi chạy lại, hoặc ghi đường dẫn: install "<đường dẫn file>"\n',
+        )
     try:
-        done = package.install(Path(args.file.strip().strip('"')).expanduser())
+        done = package.install(source)
     except (ValueError, OSError) as exc:
-        parser.exit(1, f"error: {exc}\n")
+        parser.exit(1, f"Chưa cài được: {exc}\n")
     # Build the search index now, so that the AI client starts at once.
     os.environ["KB_DATA_DIR"] = str(done["folder"])
     reset_default_syncer()
@@ -1259,17 +1290,27 @@ def _run_install_cli(argv: list[str]) -> None:
     # Without --offline uvx asks GitHub at every start and fails where it cannot. Run through uvx (UV is
     # set), this command has just filled the cache that --offline needs.
     offline = ["--offline"] if os.environ.get("UV") else []
-    server_args = [*offline, "--from", DEFAULT_REPO_URL, "team-brain-mcp", "--data-dir", "~/.team-brain-mcp/kb"]
-    config = {"mcpServers": {"team-brain-mcp": {"command": _uvx_command(), "args": server_args}}}
-    print("=== Knowledge base installed ===")
-    print(f"Edition  : {done.get('packed_at', '')[:10] or 'unknown date'}")
-    print(f"Content  : {kinds.count('knowledge_base')} documents, {kinds.count('skills')} skills")
-    print(f"Folder   : {done['folder']}")
+    folder = "~/.team-brain-mcp/kb"
+    server_args = [*offline, "--from", DEFAULT_REPO_URL, apps.NAME, "--data-dir", folder]
+    entry = {"command": _uvx_command(), "args": server_args}
+    found = [] if args.manual else apps.add_to_apps(entry, folder)
+
+    edition = "/".join(reversed(done.get("packed_at", "")[:10].split("-"))) or "không ghi ngày"
+    print(f"Đã cài kho tri thức, bản {edition}: {kinds.count('knowledge_base')} tài liệu, {kinds.count('skills')} skill.")
+    print(f"  Từ file : {source}")
+    print(f"  Vào     : {done['folder']}")
     if done.get("send_to"):
-        print(f"Requests : your change requests go to {done['send_to']} when it is reachable")
-    print("\nFirst install only: add this to the MCP config of your AI client, then reload it.")
-    print("(Already added? The new documents are picked up by themselves; reload to run a newer program too.)")
-    print(json.dumps(config, ensure_ascii=False, indent=2))
+        print(f"  Đề xuất : tự gửi về {done['send_to']} khi máy này vào được mạng công ty")
+    if found:
+        print("\nỨng dụng AI trên máy này:")
+        for name, state, path in found:
+            print(f"  {name:<24} {_APP_STATES[state]}" + (f" ({path})" if state == "failed" else ""))
+        print("\nThoát hẳn các ứng dụng đó rồi mở lại là dùng được.")
+        print('Hỏi thử: "Kho team-brain đang có những tài liệu và skill nào?"')
+    if not found or any(state == "failed" for _, state, _ in found):
+        print('\nThêm đoạn này vào cấu hình MCP của ứng dụng AI:' if args.manual or found else
+              "\nKhông thấy ứng dụng AI quen thuộc nào trên máy này. Thêm đoạn này vào cấu hình MCP của ứng dụng:")
+        print(json.dumps({"mcpServers": {apps.NAME: entry}}, ensure_ascii=False, indent=2))
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1338,8 +1379,9 @@ def main(argv: list[str] | None = None) -> None:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     commands = {"init": _run_init_cli, "pack": _run_pack_cli, "install": _run_install_cli}
     if raw_argv and raw_argv[0] in commands:
-        if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")  # paths may hold Vietnamese names
+        for stream in (sys.stdout, sys.stderr):
+            if not stream.isatty() and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")  # the text and the paths may be Vietnamese
         commands[raw_argv[0]](raw_argv[1:])
         return
 
@@ -1377,24 +1419,12 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.transport == "streamable-http":
             if args.lan:
-                lan_ip = _detect_lan_ip()
-                client_json = json.dumps(
-                    {
-                        "mcpServers": {
-                            "team-brain-mcp": {
-                                "type": "http",
-                                "url": f"http://{lan_ip}:{args.port}/mcp",
-                            }
-                        }
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
                 print(
-                    f"=== team-brain-mcp LAN Server ===\n"
-                    f"Data Dir       : {get_default_syncer().active_dir}\n"
-                    f"Client MCP URL : http://{lan_ip}:{args.port}/mcp\n\n"
-                    f"Team member JSON config:\n{client_json}\n",
+                    f"=== team-brain-mcp ===\n"
+                    f"Kho đang mở cho mạng LAN: {active_dir}\n\n"
+                    f"  Gửi đồng nghiệp link này:  http://{_detect_lan_ip()}:{args.port}\n\n"
+                    "Họ mở link bằng trình duyệt là thấy cách thêm kho vào từng ứng dụng AI.\n"
+                    "Để nguyên cửa sổ này: đóng lại là ngừng dùng chung.\n",
                     file=sys.stderr,
                 )
             http_kwargs: dict[str, Any] = {

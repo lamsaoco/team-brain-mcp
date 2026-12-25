@@ -88,7 +88,7 @@ def test_unsafe_zip_is_refused_before_anything_is_written(tmp_path: Path, member
     with zipfile.ZipFile(source, "w") as zf:
         zf.writestr("knowledge_base/ok.md", "ok")
         zf.writestr(member, "x")
-    with pytest.raises(ValueError, match="unsafe"):
+    with pytest.raises(ValueError, match="không an toàn"):
         package.install(source, tmp_path / "kb")
     assert not (tmp_path / "kb").exists() and not (tmp_path / "x.md").exists()
 
@@ -97,9 +97,9 @@ def test_wrong_files_and_addresses(root: Path, tmp_path: Path) -> None:
     other = tmp_path / "other.zip"
     with zipfile.ZipFile(other, "w") as zf:
         zf.writestr("readme.txt", "x")
-    with pytest.raises(ValueError, match="no knowledge_base"):
+    with pytest.raises(ValueError, match="không phải file kho"):
         package.install(other, tmp_path / "kb")
-    with pytest.raises(ValueError, match="not a zip"):
+    with pytest.raises(ValueError, match="không phải file zip"):
         package.install(put(tmp_path, {"a.zip": "x"}) / "a.zip", tmp_path / "kb")
     with pytest.raises(ValueError, match="no documents"):
         package.pack(tmp_path / "nothing", tmp_path)
@@ -116,13 +116,28 @@ def test_commands(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     try:
         server.main(["pack", "--data-dir", str(root), "--out", str(tmp_path), "--send-to", "http://may-chu:8765"])
         assert "give it only to people" in capsys.readouterr().out
-        server.main(["install", str(next(tmp_path.glob("team-brain-kb_*.zip")))])
+        with pytest.raises(SystemExit):  # no package anywhere yet
+            monkeypatch.chdir(root)
+            server.main(["install"])
+        assert "Không thấy file" in capsys.readouterr().err
+
+        home = tmp_path / "home"
+        (home / "Downloads").mkdir(parents=True)
+        (home / ".cursor").mkdir()
+        next(tmp_path.glob("team-brain-kb_*.zip")).rename(home / "Downloads/team-brain-kb_20261225 (1).zip")
+        server.main(["install"])
         out = capsys.readouterr().out
-        assert "2 documents, 1 skills" in out and "http://may-chu:8765" in out
-        entry = json.loads(out[out.index("{") :])["mcpServers"]["team-brain-mcp"]
+        assert "2 tài liệu, 1 skill" in out and "http://may-chu:8765" in out and "đã thêm" in out and "{" not in out
+        entry = json.loads((home / ".cursor/mcp.json").read_text(encoding="utf-8"))["mcpServers"]["team-brain-mcp"]
         assert entry["args"][0] == "--offline"  # must start at a customer's site without GitHub
         assert entry["args"][-2:] == ["--data-dir", "~/.team-brain-mcp/kb"]
-        assert (tmp_path / "home/.team-brain-mcp/kb/.cache/team_brain.db").is_file()  # ready for the first start
+        assert (home / ".team-brain-mcp/kb/.cache/team_brain.db").is_file()  # ready for the first start
+
+        (home / ".cursor/mcp.json").unlink()
+        server.main(["install", str(next(home.glob("Downloads/*.zip"))), "--manual"])
+        out = capsys.readouterr().out
+        assert json.loads(out[out.index("{") :])["mcpServers"]["team-brain-mcp"] == entry
+        assert not (home / ".cursor/mcp.json").exists()
         with pytest.raises(SystemExit):
             server.main(["install", str(tmp_path / "khong_co.zip")])
     finally:

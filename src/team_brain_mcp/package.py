@@ -93,10 +93,17 @@ def _members(zf: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
         if not parts or parts[0] not in (*CONTENT, INFO_NAME):
             continue
         if any(part == ".." or ":" in part for part in parts):
-            raise ValueError(f"unsafe path in the zip: {info.filename!r}")
+            raise ValueError(f"file zip có đường dẫn không an toàn: {info.filename!r}")
         if not any(part.startswith(".") for part in parts):
             found["/".join(parts)] = info
     return found
+
+
+def newest() -> Path | None:
+    """The latest package saved on this computer, so that nobody has to type a path."""
+    places = {Path.home() / "Downloads", Path.home() / "Desktop", Path.cwd()}
+    files = [path for place in places for path in place.glob("team-brain-kb_*.zip")]
+    return max(files, key=lambda path: path.stat().st_mtime, default=None)
 
 
 def _patiently(action: Callable[[], Any]) -> None:
@@ -127,11 +134,11 @@ def install(source: Path, folder: Path | None = None) -> dict[str, Any]:
     try:
         zf = zipfile.ZipFile(source)
     except zipfile.BadZipFile as exc:
-        raise ValueError(f"{source} is not a zip file") from exc
+        raise ValueError(f"{source} không phải file zip, hoặc tải về bị hỏng") from exc
     with zf:
         members = _members(zf)
         if not _has_documents(list(members)):
-            raise ValueError(f"{source} has no knowledge_base/ or skills/ documents inside")
+            raise ValueError(f"{source} không phải file kho: bên trong không có tài liệu knowledge_base/ hay skills/")
         recorded = _load_json(folder / _INSTALLED)
         before = {str(name) for name in recorded} if isinstance(recorded, list) else set()
         # Until the end the list covers both editions, so an interrupted run can simply be repeated.

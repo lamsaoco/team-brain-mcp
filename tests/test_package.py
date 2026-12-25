@@ -133,6 +133,9 @@ def test_commands(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
         assert entry["args"][-2:] == ["--data-dir", "~/.team-brain-mcp/kb"]
         assert (home / ".team-brain-mcp/kb/.cache/team_brain.db").is_file()  # ready for the first start
 
+        server.main(["install"])
+        assert "đã có sẵn" in (out := capsys.readouterr().out) and "có hiệu lực ngay" in out
+
         (home / ".cursor/mcp.json").unlink()
         server.main(["install", str(next(home.glob("Downloads/*.zip"))), "--manual"])
         out = capsys.readouterr().out

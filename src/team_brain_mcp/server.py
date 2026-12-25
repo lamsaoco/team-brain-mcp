@@ -1305,8 +1305,11 @@ def _run_install_cli(argv: list[str]) -> None:
         print("\nỨng dụng AI trên máy này:")
         for name, state, path in found:
             print(f"  {name:<24} {_APP_STATES[state]}" + (f" ({path})" if state == "failed" else ""))
-        print("\nThoát hẳn các ứng dụng đó rồi mở lại là dùng được.")
-        print('Hỏi thử: "Kho team-brain đang có những tài liệu và skill nào?"')
+        if all(state == "same" for _, state, _ in found):  # an update: running servers pick the documents up
+            print("\nTài liệu mới có hiệu lực ngay. Ứng dụng nào chưa thấy kho thì thoát hẳn rồi mở lại.")
+        else:
+            print("\nThoát hẳn các ứng dụng đó rồi mở lại là dùng được.")
+            print('Hỏi thử: "Kho team-brain đang có những tài liệu và skill nào?"')
     if not found or any(state == "failed" for _, state, _ in found):
         print('\nThêm đoạn này vào cấu hình MCP của ứng dụng AI:' if args.manual or found else
               "\nKhông thấy ứng dụng AI quen thuộc nào trên máy này. Thêm đoạn này vào cấu hình MCP của ứng dụng:")

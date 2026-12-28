@@ -1,16 +1,33 @@
-# team-brain-mcp
+<p align="center">
+  <img src="docs/assets/hero_banner.png" alt="team-brain-mcp" width="100%">
+</p>
 
-Kho tri thức và quy trình làm việc của team, gắn thẳng vào ứng dụng AI: Claude Code, Antigravity, Cursor, VS Code (Copilot), Claude Desktop, Codex.
+<p align="center">
+  <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/version-0.7.2-6366f1" alt="Version 0.7.2">
+  <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
+</p>
 
-## Mục đích và lợi ích
+<p align="center">
+  <a href="#prompt-cho-ai-agent">Prompt AI</a> ·
+  <a href="#cài-đặt">Cài đặt</a> ·
+  <a href="#thống-kê-sử-dụng-dashboard">Dashboard</a> ·
+  <a href="#tài-liệu">Tài liệu</a> ·
+  <a href="#an-toàn">An toàn</a>
+</p>
 
-AI không biết nghiệp vụ và quy ước nội bộ nên hay đoán. MCP này cho AI tra kho của team trước khi trả lời.
+## Điểm nổi bật
 
-- **Đúng theo tài liệu của team**, có tên tài liệu để kiểm lại.
-- **Làm theo quy trình có sẵn (skill)** cho những việc hay lặp lại.
-- **Đỡ tốn token:** chỉ đọc đúng mục cần. Gõ tiếng Việt không dấu vẫn tìm ra.
-- **Giữ lại kinh nghiệm:** ai cũng gửi được đề xuất, người quản trị duyệt rồi gộp vào kho.
-- **Gọn:** chạy trên máy của bạn, không cần tài khoản, API key hay phí.
+| | |
+|---|---|
+| ⚡ **Tìm kiếm tiếng Việt siêu tốc** | Chỉ mục **SQLite FTS5 WAL** + bỏ dấu + từ đồng nghĩa (`synonyms.yaml`), không cần Vector DB hay API key. |
+| 🕸️ **GraphRAG nhẹ & Tiết kiệm token** | Cắt nhỏ theo heading (`get_chunk`), duyệt liên kết 2 chiều `[[wikilink]]` (`get_related`), tách riêng tủ code mẫu. |
+| 🎯 **Điều phối Skill tự động** | AI tự chọn đúng quy trình của team (`get_skill` theo `when_to_use`) thay vì làm theo thói quen chung. |
+| 🚀 **Cài 1 lệnh cho 6 ứng dụng AI** | `uvx ... install` tự thêm vào **Claude Code, Antigravity, Cursor, VS Code, Claude Desktop, Codex** (dùng được cả offline). |
+| 👥 **Dùng chung LAN & Duyệt đề xuất** | Bật `--lan` chia sẻ cả phòng ban qua 1 link HTTP; ai cũng gửi được đề xuất (`propose_knowledge`), quản trị duyệt (`review_knowledge`). |
+| 📊 **Dashboard `/stats` tích hợp sẵn** | Giao diện Sáng/Tối hiện đại, 0 thư viện ngoài: xem câu hỏi trắng tay, top tài liệu nóng, skill hay dùng và tài liệu quá hạn. |
 
 ## Prompt cho AI Agent
 

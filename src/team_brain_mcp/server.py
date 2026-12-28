@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import socket
 import sys
@@ -45,7 +44,6 @@ _LAYOUT_TOOL_NAMES = (
     "layout_encode",
     "layout_lint",
     "gen_registration_sql",
-    "find_layout_examples",
 )
 
 
@@ -105,10 +103,8 @@ def _should_enable_layout_tools(
         return False
     if raw_env in {"1", "on", "true", "yes"}:
         return True
-    # The export is needed by find_layout_examples only; a team that works on layouts says so in its rules.
-    return layout_tools.resolve_layouts_dir([active_dir]) is not None or "layout_decode" in load_server_instructions(
-        active_dir
-    )
+    # A team that works on layouts says so in its INSTRUCTIONS.md.
+    return "layout_decode" in load_server_instructions(active_dir)
 
 
 def _configure_layout_tools(
@@ -116,13 +112,10 @@ def _configure_layout_tools(
     enable_flag: bool = False,
     disable_flag: bool = False,
 ) -> bool:
-    """Hide the BRAVO layout tools for teams that do not use them, and the example search without an export."""
+    """Hide the BRAVO layout tools for teams that do not use them."""
     enabled = _should_enable_layout_tools(active_dir, enable_flag=enable_flag, disable_flag=disable_flag)
-    hidden: tuple[str, ...] = () if enabled else _LAYOUT_TOOL_NAMES
-    if enabled and layout_tools.resolve_layouts_dir([active_dir]) is None:
-        hidden = ("find_layout_examples",)
-    if hasattr(mcp, "remove_tool"):
-        for tool_name in hidden:
+    if not enabled and hasattr(mcp, "remove_tool"):
+        for tool_name in _LAYOUT_TOOL_NAMES:
             try:
                 mcp.remove_tool(tool_name)
             except Exception:
@@ -884,7 +877,7 @@ def _json(payload: Any) -> str:
 
 
 _MAX_INLINE_LAYOUTS = 3  # returned as text in the reply
-_MAX_LISTED_LAYOUTS = 10  # more than this: the full list goes to an index file
+_MAX_LAYOUTS = 20  # read the screens at hand from the DB, not the whole program
 _LAYOUT_ERRORS = (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile)
 
 
@@ -910,8 +903,11 @@ def layout_decode(
 ) -> str:
     """Turn dbo.b00layoutdata values into readable XML (unzip + tab-indented, LF, no BOM).
 
-    Use this instead of writing Python to unzip a layout. Get the value with
-    `SELECT encode(layoutdata, 'base64') FROM dbo.b00layoutdata WHERE id = ...`.
+    Use this instead of writing Python to unzip a layout. First read the current layout of the
+    screens you need with the postgres MCP server (also to copy a pattern from a similar screen):
+    `SELECT l.id, l.formname, l.layoutname, encode(d.layoutdata, 'base64') AS b64
+    FROM dbo.b00layout l JOIN dbo.b00layoutdata d ON d.id = l.id
+    WHERE l.isactive AND l.formname = 'EDIT_HD' AND l.layoutname IN ('<DataSource>', 'Layout1')`.
     When the query result was saved to a file, pass that file as path: never copy long base64 by
     hand. The file may hold several layouts. With out_path the XML goes to disk, not into the chat.
     Returns JSON: zip_bytes, zip_md5 (compare with md5(layoutdata) on the DB), warnings, and xml or
@@ -922,8 +918,7 @@ def layout_decode(
         pretty: False returns the stored XML unchanged except BOM/line endings.
         path: Absolute path of a file containing the value(s), e.g. a saved query result.
         out_path: Absolute path of the .xml to write, e.g. '.../EDIT_HD_Original.xml'. Several
-            layouts get _1, _2... in file order; 'row' shows the other columns of each one, so
-            select id, formname and layoutname too. Long lists go to *_index.json.
+            layouts (20 at most) get _1, _2... in file order; 'row' tells which one each is.
         overwrite: Replace existing output files.
     """
     _log_usage("layout_decode", size=len(layoutdata or ""), from_file=bool(path), to_file=bool(out_path))
@@ -931,6 +926,8 @@ def layout_decode(
         _require_local(path, out_path)
         source = _text_or_file(layoutdata, path, "layoutdata")
         rows = (layout_tools.extract_payloads(source) if path else None) or [(source, "")]
+        if len(rows) > _MAX_LAYOUTS:
+            raise ValueError(f"The file holds {len(rows)} layouts, the limit is {_MAX_LAYOUTS}. Query only the screens you need.")
         if len(rows) > _MAX_INLINE_LAYOUTS and not out_path:
             raise ValueError(f"The file holds {len(rows)} layouts. Pass out_path to write them to disk.")
         decoded = [layout_tools.decode_layout(v, pretty=pretty) for v, _ in rows]
@@ -943,20 +940,12 @@ def layout_decode(
                 str(base.with_name(f"{base.stem}_{i}{base.suffix}")) for i in range(1, len(decoded) + 1)
             ]
             targets = [layout_tools.check_new_file(n, (".xml",), overwrite) for n in names]
-            if len(decoded) > _MAX_LISTED_LAYOUTS:
-                index_path = layout_tools.check_new_file(
-                    str(base.with_name(f"{base.stem}_index.json")), (".json",), overwrite
-                )
             for item, target in zip(decoded, targets):
                 layout_tools.write_text_file(target, item.pop("xml"))
                 item["file"] = str(target)
         payload: dict[str, Any] = decoded[0]
         if len(decoded) > 1:
             payload = {"count": len(decoded), "layouts": decoded}
-        if len(decoded) > _MAX_LISTED_LAYOUTS:
-            payload["layouts"] = decoded[:_MAX_LISTED_LAYOUTS]
-            payload["index_file"] = str(index_path)
-            layout_tools.write_text_file(index_path, _json(decoded))
         payload["next"] = "Keep this original. Edit a copy (*_New.xml), then check it with layout_lint" + (
             "." if _shared_mode else "(path=...)."
         )
@@ -1112,54 +1101,6 @@ def gen_registration_sql(
     except _LAYOUT_ERRORS as exc:
         return _json({"error": str(exc)})
     return _json(result)
-
-
-@mcp.tool()
-def find_layout_examples(
-    query: str = "",
-    kind: str | None = None,
-    command_filter: str = "",
-    regex: bool = False,
-    limit: int = 5,
-    context: int = 300,
-) -> str:
-    """Find real BRAVO layouts that use a tag, value or pattern, with counts and short snippets.
-
-    Use before writing new layout XML, to copy a proven pattern instead of guessing (e.g.
-    'BravoExpandingPanel', '<DefinitionTableName>', 'OpenVoucherCommand'). Searches the export
-    of live layouts (layouts_xml/), not the DB: confirm details on the DB when it matters.
-    Coverage: <DataSource> of every screen type; Layout1 for Explorer, Editor, Reporter
-    (incl. USPCaller), representative Wizards & Dashboards, MainWindow menus, plus Web Portal
-    (b08) and Mobile (b09) layouts.
-
-    Args:
-        query: Text to find (case-insensitive); a regex when regex=True. Empty = list forms
-            matching command_filter.
-        kind: datasource | form | report | explorer | mainwindow | wizard | dashboard | mobile | portal (default: all).
-        command_filter: Keep only forms whose b00command key/dllname/ctorargs contains this,
-            e.g. 'Mode=UspCaller', 'Wizard', 'DefinitionCommandKey'.
-        regex: Treat query as a regular expression.
-        limit: Number of example files to return (1-20).
-        context: Characters of context around each match (50-2000).
-    """
-    _log_usage("find_layout_examples", query=query, kind=kind, command_filter=command_filter)
-    base = layout_tools.resolve_layouts_dir([get_default_syncer().active_dir])
-    if base is None:
-        return _json(
-            {
-                "error": "layouts_xml/ export not found on this server.",
-                "hint": "Set LAYOUTS_XML_DIR or place the export in <data dir>/layouts_xml.",
-            }
-        )
-    try:
-        return _json(
-            layout_tools.find_examples(
-                base, query=query, kind=kind, command_filter=command_filter,
-                regex=regex, limit=limit, context=context,
-            )
-        )
-    except (ValueError, re.error) as exc:
-        return _json({"error": str(exc)})
 
 
 # ---------------------------------------------------------------------------

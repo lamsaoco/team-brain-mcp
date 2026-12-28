@@ -1,4 +1,4 @@
-"""Tests for the deterministic layout tools: decode/encode, lint, registration SQL, example search."""
+"""Tests for the deterministic layout tools: decode/encode, lint, registration SQL."""
 
 from __future__ import annotations
 
@@ -149,79 +149,14 @@ def test_registration_sql_rejects_bad_input(kwargs: dict, message: str) -> None:
         lt.build_registration_sql(**kwargs)
 
 
-@pytest.fixture()
-def layouts_dir(tmp_path: Path) -> Path:
-    base = tmp_path / "layouts_xml"
-    (base / "_metadata").mkdir(parents=True)
-    (base / "datasources").mkdir()
-    (base / "reports").mkdir()
-    (base / "_metadata" / "b00command.json").write_text(
-        json.dumps(
-            [
-                {"commandkey": "CHUYENSL", "dllname": "Reporter", "ctorargs": "Mode=UspCaller;", "text": "Kết chuyển"},
-                {"commandkey": "REP09_BKCT", "dllname": "Reporter", "ctorargs": "", "text": "Bảng kê"},
-            ]
-        ),
-        encoding="utf-8",
-    )
-    (base / "datasources" / "CHUYENSL.xml").write_text(
-        "<root><Command>usp_sys_BalanceTransfer</Command></root>", encoding="utf-8"
-    )
-    (base / "datasources" / "REP09_BKCT.xml").write_text(
-        "<root><Command>ufn_Kct_TransactionListing</Command><OpenVoucherCommand/></root>", encoding="utf-8"
-    )
-    (base / "reports" / "REP09_BKCT.xml").write_text("<root><panelReporter/></root>", encoding="utf-8")
-    (base / "wizards").mkdir()
-    (base / "wizards" / "CHUYENSL__Step1.xml").write_text("<root><WizardStep/></root>", encoding="utf-8")
-    (base / "mobile").mkdir()
-    (base / "mobile" / "EDIT_MobileAttendance__MainLayout_QR.xml").write_text(
-        "<root><BravoQRScan/></root>", encoding="utf-8"
-    )
-    (base / "portal").mkdir()
-    (base / "portal" / "EDIT_BizDocPO__Layout1.xml").write_text(
-        "<root><BravoExpandingPanel/></root>", encoding="utf-8"
-    )
-    return base
-
-
-def test_find_examples_by_query_kind_and_command(layouts_dir: Path) -> None:
-    res = lt.find_examples(layouts_dir, query="<Command>")
-    assert res["files_matched"] == 2 and res["by_kind"] == {"datasources": 2}
-
-    res = lt.find_examples(layouts_dir, query="ufn_kct", kind="datasource")
-    assert [e["form"] for e in res["examples"]] == ["REP09_BKCT"]
-    assert res["examples"][0]["command"]["text"] == "Bảng kê"
-
-    res = lt.find_examples(layouts_dir, command_filter="Mode=UspCaller")
-    assert {e["form"] for e in res["examples"]} == {"CHUYENSL", "CHUYENSL__Step1"}
-
-    res = lt.find_examples(layouts_dir, query="WizardStep", kind="wizard", command_filter="Mode=UspCaller")
-    assert [e["form"] for e in res["examples"]] == ["CHUYENSL__Step1"]
-    assert res["examples"][0]["command"]["text"] == "Kết chuyển"
-
-    res = lt.find_examples(layouts_dir, query="BravoQRScan", kind="mobile")
-    assert [e["form"] for e in res["examples"]] == ["EDIT_MobileAttendance__MainLayout_QR"]
-
-    res = lt.find_examples(layouts_dir, query="BravoExpandingPanel", kind="portal")
-    assert [e["form"] for e in res["examples"]] == ["EDIT_BizDocPO__Layout1"]
-
-    res = lt.find_examples(layouts_dir, query=r"usp_\w+", regex=True)
-    assert "usp_sys_BalanceTransfer" in res["examples"][0]["snippets"][0]
-
-    with pytest.raises(ValueError):
-        lt.find_examples(layouts_dir)
-
-
-def test_layout_tools_registered_on_server(layouts_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_layout_tools_registered_on_server(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KB_USAGE_LOG", "0")
-    monkeypatch.setenv("LAYOUTS_XML_DIR", str(layouts_dir))
 
     async def _run() -> None:
         names = {t.name for t in await server.mcp.list_tools()}
-        assert {"layout_decode", "layout_encode", "layout_lint", "gen_registration_sql", "find_layout_examples"} <= names
+        assert {"layout_decode", "layout_encode", "layout_lint", "gen_registration_sql"} <= names
 
     asyncio.run(_run())
-    assert json.loads(server.find_layout_examples(query="panelReporter"))["files_matched"] == 1
     assert "error" in json.loads(server.layout_decode("@@@"))
     assert json.loads(server.layout_lint("<root/>"))["ok"] is True
     assert "error" in json.loads(server.gen_registration_sql(command_key="A", screen_type="nope"))
@@ -272,16 +207,15 @@ def test_payload_rows_name_their_layout() -> None:
     ]
 
 
-def test_decode_many_layouts_keeps_the_reply_short(tmp_path: Path, local_server: None) -> None:
-    saved = tmp_path / "r.txt"
-    rows = [{"formname": f"EDIT_{i}", "b64": _wrapped(_stored(f"<root><a>{i}</a></root>"))} for i in range(30)]
+def test_decode_is_for_the_screens_at_hand(tmp_path: Path, local_server: None) -> None:
+    saved, out = tmp_path / "r.txt", tmp_path / "x.xml"
+    rows = [{"formname": f"EDIT_{i}", "b64": _wrapped(_stored(f"<root><a>{i}</a></root>"))} for i in range(21)]
     saved.write_text(repr(rows), encoding="utf-8")
+    assert "Query only" in json.loads(server.layout_decode(path=str(saved), out_path=str(out)))["error"]
+    saved.write_text(repr(rows[:20]), encoding="utf-8")
     assert "out_path" in json.loads(server.layout_decode(path=str(saved)))["error"]
-    res = json.loads(server.layout_decode(path=str(saved), out_path=str(tmp_path / "x.xml")))
-    assert res["count"] == 30 and len(res["layouts"]) == 10
-    index = json.loads(Path(res["index_file"]).read_text(encoding="utf-8"))
-    assert len(index) == 30 and "EDIT_29" in index[29]["row"]
-    assert "<a>29</a>" in Path(index[29]["file"]).read_text(encoding="utf-8")
+    res = json.loads(server.layout_decode(path=str(saved), out_path=str(out)))
+    assert res["count"] == 20 and "EDIT_19" in res["layouts"][19]["row"]
 
 
 def test_decode_hex_file_and_no_overwrite(tmp_path: Path, local_server: None) -> None:

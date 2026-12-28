@@ -132,16 +132,11 @@ def test_phrase_synonyms_match_whole_words_only() -> None:
 
 def test_should_enable_layout_tools_auto_and_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENABLE_LAYOUT_TOOLS", raising=False)
-    monkeypatch.delenv("LAYOUTS_XML_DIR", raising=False)
-    monkeypatch.setattr(server.layout_tools, "resolve_layouts_dir", lambda extra=None: None)
 
     assert server._should_enable_layout_tools(tmp_path) is False
     assert server._should_enable_layout_tools(tmp_path, enable_flag=True) is True
     (tmp_path / "INSTRUCTIONS.md").write_text("Layout work: use layout_decode.", encoding="utf-8")
-    assert server._should_enable_layout_tools(tmp_path) is True  # no export, but the team works on layouts
-    removed: list[str] = []
-    monkeypatch.setattr(server.mcp, "remove_tool", removed.append)
-    assert server._configure_layout_tools(tmp_path) is True and removed == ["find_layout_examples"]
+    assert server._should_enable_layout_tools(tmp_path) is True
     (tmp_path / "INSTRUCTIONS.md").unlink()
 
     monkeypatch.setenv("ENABLE_LAYOUT_TOOLS", "1")

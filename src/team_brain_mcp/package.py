@@ -2,8 +2,7 @@
 
 The keeper decides who gets the file; the server never offers it for download.
 
-- `team-brain-mcp pack`: one zip with the documents and skills, nothing else. The layout export
-  (layouts_xml/) is the whole screen design of the product, so it goes in only when asked for.
+- `team-brain-mcp pack`: one zip with the documents and skills, nothing else.
 - `team-brain-mcp install <zip>`: unpacks it into ~/.team-brain-mcp/kb. The same command installs a
   newer edition; it removes only files that an earlier package brought.
 """
@@ -21,8 +20,7 @@ from typing import Any, Callable
 from team_brain_mcp.outbox import server_url
 from team_brain_mcp.sync import DATA_SUBDIRS
 
-LAYOUTS = "layouts_xml"
-CONTENT = (*DATA_SUBDIRS, LAYOUTS, "INSTRUCTIONS.md", "synonyms.yaml")
+CONTENT = (*DATA_SUBDIRS, "INSTRUCTIONS.md", "synonyms.yaml")
 INFO_NAME = "kb_package.json"
 _INSTALLED = ".installed.json"
 
@@ -38,12 +36,10 @@ def _has_documents(names: list[str]) -> bool:
 # -- the keeper's side ---------------------------------------------------------
 
 
-def pack(root: Path, out_dir: Path, send_to: str = "", layouts: bool = False) -> Path:
+def pack(root: Path, out_dir: Path, send_to: str = "") -> Path:
     """Write team-brain-kb_<date>.zip with the knowledge base in `root` and return its path."""
     files: dict[str, Path] = {}
     for top in CONTENT:
-        if top == LAYOUTS and not layouts:
-            continue
         for path in [root / top] if (root / top).is_file() else sorted((root / top).rglob("*")):
             rel = path.relative_to(root)
             if path.is_file() and not any(part.startswith(".") for part in rel.parts):

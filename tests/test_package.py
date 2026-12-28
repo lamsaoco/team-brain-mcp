@@ -15,10 +15,10 @@ FILES = {
     "knowledge_base/standards/rules.md": "# Quy tắc\n\n## A\n\nGiá trị cũ là 10.\n",
     "knowledge_base/standards/old.md": "# Cũ\n\n## A\n\nx\n",
     "skills/demo/demo_skill.md": "---\nwhen_to_use: thử\n---\n# Skill thử\n\n## Bước\n\nlàm\n",
-    "layouts_xml/forms/A.xml": "<root/>",
     "INSTRUCTIONS.md": "luật",
 }
 PRIVATE = {
+    "layouts_xml/forms/A.xml": "<root/>",
     "knowledge_base/.check_ignore.txt": "x",
     ".cache/usage_log.jsonl": "x",
     "_contrib/pending/a.md": "chưa duyệt",
@@ -45,7 +45,7 @@ def root(tmp_path: Path) -> Path:
 
 def test_first_install_then_newer_edition(root: Path, tmp_path: Path) -> None:
     kb = tmp_path / "kb"
-    out = package.pack(root, tmp_path / "out", send_to="http://may-chu:8765/mcp", layouts=True)
+    out = package.pack(root, tmp_path / "out", send_to="http://may-chu:8765/mcp")
     with zipfile.ZipFile(out) as zf:
         assert set(zf.namelist()) == {*FILES, package.INFO_NAME}  # nothing private goes along
     done = package.install(out, kb)
@@ -56,9 +56,9 @@ def test_first_install_then_newer_edition(root: Path, tmp_path: Path) -> None:
     put(kb, {"knowledge_base/cua_toi.md": "ghi chú riêng"})
     (root / "knowledge_base/standards/old.md").unlink()
     put(root, {"knowledge_base/standards/rules.md": "# Quy tắc\n\n## A\n\nGiá trị mới là 20.\n"})
-    done = package.install(package.pack(root, tmp_path / "out"), kb)  # no layouts unless asked
-    assert done["removed"] == 2 and "20" in (kb / "knowledge_base/standards/rules.md").read_text(encoding="utf-8")
-    assert not (kb / "knowledge_base/standards/old.md").exists() and not (kb / "layouts_xml/forms/A.xml").exists()
+    done = package.install(package.pack(root, tmp_path / "out"), kb)
+    assert done["removed"] == 1 and "20" in (kb / "knowledge_base/standards/rules.md").read_text(encoding="utf-8")
+    assert not (kb / "knowledge_base/standards/old.md").exists()
     assert (kb / "knowledge_base/cua_toi.md").is_file()  # the user's own file is not ours to delete
 
 
@@ -145,3 +145,9 @@ def test_commands(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
             server.main(["install", str(tmp_path / "khong_co.zip")])
     finally:
         reset_default_syncer()
+
+
+def test_update_removes_layouts_of_older_packages(root: Path, tmp_path: Path) -> None:
+    kb = put(tmp_path / "kb", {"layouts_xml/forms/A.xml": "<root/>", ".installed.json": '["layouts_xml/forms/A.xml"]'})
+    assert package.install(package.pack(root, tmp_path / "out"), kb)["removed"] == 1
+    assert not (kb / "layouts_xml/forms/A.xml").exists()

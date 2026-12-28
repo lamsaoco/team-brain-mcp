@@ -191,14 +191,10 @@ def _run_pack_cli(argv: list[str]) -> None:
     parser.add_argument("--data-dir", default="", help="Folder with knowledge_base/ and skills/ (default: KB_DATA_DIR).")
     parser.add_argument("--out", default=".", help="Folder for the zip file (default: current directory).")
     parser.add_argument("--send-to", default="", help="Company server that receives change requests: http://<server>:8765")
-    parser.add_argument(
-        "--with-layouts", action="store_true", help="Also pack layouts_xml/, the export of all screen layouts."
-    )
-    parser.add_argument("--no-layouts", action="store_true", help=argparse.SUPPRESS)  # the default since 0.8.1
     args = parser.parse_args(argv)
     root = Path(args.data_dir).expanduser().resolve() if args.data_dir else get_default_syncer().active_dir
     try:
-        out = package.pack(root, Path(args.out).expanduser().resolve(), args.send_to, layouts=args.with_layouts and not args.no_layouts)
+        out = package.pack(root, Path(args.out).expanduser().resolve(), args.send_to)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"error: {exc}\n")
     print(f"Package : {out} ({out.stat().st_size / 1e6:.1f} MB)")
@@ -381,12 +377,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--enable-layout-tools",
         action="store_true",
-        help="Force-enable the 5 optional BRAVO XML layout tools.",
+        help="Force-enable the 4 optional BRAVO XML layout tools.",
     )
     parser.add_argument(
         "--disable-layout-tools",
         action="store_true",
-        help="Force-disable the 5 optional BRAVO XML layout tools (expose only the 7 core tools).",
+        help="Force-disable the 4 optional BRAVO XML layout tools.",
     )
     parser.add_argument(
         "--admin",

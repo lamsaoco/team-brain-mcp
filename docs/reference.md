@@ -24,7 +24,7 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 | Lệnh | Tác dụng |
 |---|---|
 | `install [FILE.zip] [--manual]` | Cài hoặc cập nhật kho, tự thêm vào ứng dụng AI. Không ghi file thì lấy `team-brain-kb_*.zip` mới nhất trong Downloads, Desktop hoặc thư mục hiện tại. `--manual` chỉ in cấu hình |
-| `pack --data-dir <KHO>` | Đóng gói kho thành file zip. `--out <THƯ MỤC>` nơi đặt file, `--with-layouts` kèm cả `layouts_xml/` (mặc định không kèm), `--send-to http://<SERVER>:8765` máy LAN nhận đề xuất |
+| `pack --data-dir <KHO>` | Đóng gói kho thành file zip. `--out <THƯ MỤC>` nơi đặt file, `--send-to http://<SERVER>:8765` máy LAN nhận đề xuất |
 | `init <THƯ MỤC>` | Tạo kho mới có file mẫu, in cấu hình |
 | `--lan --data-dir <KHO>` | Mở cho mạng LAN, in link |
 | `stats --data-dir <KHO>` | Thống kê sử dụng. `--open` mở dashboard trên trình duyệt, `--days <SỐ NGÀY>` chọn kỳ (mặc định `30`, `0` là tất cả), `--json` in dữ liệu thô |
@@ -36,7 +36,7 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 | `--admin` | tắt | Mở công cụ duyệt. Không có tác dụng khi mở LAN |
 | `--sync-interval` | `15` | Số giây giữa hai lần kiểm tra kho thay đổi, `0` để tắt |
 | `--db-path` | `<KHO>/.cache/team_brain.db` | Nơi đặt chỉ mục |
-| `--enable-layout-tools`, `--disable-layout-tools` | tự động | Bật hoặc ẩn 5 công cụ layout |
+| `--enable-layout-tools`, `--disable-layout-tools` | tự động | Bật hoặc ẩn 4 công cụ layout |
 | `--transport`, `--host` | `stdio`, `127.0.0.1` | `--lan` tự đặt thành `streamable-http`, `0.0.0.0` |
 
 Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô ở `/stats.json`, thêm `?days=<SỐ NGÀY>` để chọn kỳ.
@@ -57,20 +57,19 @@ Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô
 | `my_knowledge_requests` | `author?`, `sent=False` | Xuất file kinh nghiệm, xem kết quả duyệt |
 | `review_knowledge` | `action`, `ids?`, `note?`, `source?` | `list`, `show`, `import`, `accept`, `reject`. Chỉ có khi chạy với `--admin` |
 
-**Layout BRAVO 10R2** (hiện khi `INSTRUCTIONS.md` của kho nhắc tới `layout_decode` hoặc máy có `layouts_xml/`; không chạm DB):
+**Layout BRAVO 10R2** (hiện khi `INSTRUCTIONS.md` của kho nhắc tới `layout_decode`). Công cụ không giữ layout nào và không tự kết nối DB: AI đọc layout hiện tại bằng MCP `postgres`, rồi đưa kết quả vào đây:
 
 | Công cụ | Tác dụng |
 |---|---|
 | `layout_decode`, `layout_encode` | Giải nén, đóng gói `b00layoutdata` |
 | `layout_lint` | Kiểm lỗi XML sau khi sửa |
 | `gen_registration_sql` | Sinh script UP/REVERT đăng ký chức năng mới |
-| `find_layout_examples` | Tìm mẫu layout thật theo loại màn hình. Chỉ có khi máy có `layouts_xml/` |
 
 Khi chạy trên máy cá nhân, các công cụ layout nhận thẳng **đường dẫn file tuyệt đối**, AI không phải chép XML hay base64:
 
 | Công cụ | Đọc từ file | Ghi ra file |
 |---|---|---|
-| `layout_decode` | `path`: file chứa giá trị, kể cả file kết quả truy vấn có nhiều layout | `out_path` (`.xml`). Nhiều layout thì thêm `_1`, `_2`…, mục `row` cho biết là layout nào; trên 10 layout có thêm `*_index.json` |
+| `layout_decode` | `path`: file chứa giá trị, kể cả file kết quả truy vấn có nhiều layout | `out_path` (`.xml`). Nhiều layout thì thêm `_1`, `_2`…, mục `row` cho biết là layout nào. Tối đa 20 layout mỗi lần |
 | `layout_lint` | `path`, `datasource_path` | |
 | `layout_encode` | `path` | `out_path` (`.b64`, `.txt`) |
 | `gen_registration_sql` | `path` trong từng mục của `layouts` | `out_dir` (các file `.sql`) |
@@ -92,7 +91,6 @@ Phần lớn không cần đặt, vì tham số ở mục 1 đã đủ.
 | `KB_USER` | tài khoản máy | Tên ghi trên đề xuất |
 | `KB_USAGE_LOG` | cạnh file chỉ mục | Nhật ký tra cứu, nguồn số liệu của `stats`. `0` để tắt |
 | `KB_SYNC_COOLDOWN` | `5` | Số giây tối thiểu giữa hai lần quét thư mục |
-| `LAYOUTS_XML_DIR` | `<KHO>/layouts_xml` | Thư mục mẫu layout |
 | `KB_REPO_URL`, `KB_CACHE_DIR` | tắt | Lấy kho từ một Git riêng thay cho `--data-dir`, và nơi lưu bản sao |
 
 ## 4. File nằm ở đâu

@@ -1,6 +1,6 @@
-"""Deterministic BRAVO 10R2 layout helpers: ZIP decode/encode, lint, registration SQL, example search.
+"""Deterministic BRAVO 10R2 layout helpers: ZIP decode/encode, lint, registration SQL.
 
-No database access. Only the helpers under "local files" touch the disk; the server calls them
+They process what the postgres MCP server returns and never keep a copy of the layouts. No database access. Only the helpers under "local files" touch the disk; the server calls them
 for a local stdio user only, never on the shared LAN server.
 """
 
@@ -10,7 +10,6 @@ import base64
 import binascii
 import hashlib
 import io
-import os
 import re
 import textwrap
 import xml.dom.minidom as minidom
@@ -36,17 +35,6 @@ SCREEN_TYPES: dict[str, tuple[str, str | None]] = {
     "dashboard": ("Dashboard", ""),
 }
 TEXT_KEYS = ("vi", "en", "fr", "ja", "zh", "ko")
-LAYOUT_KINDS = {
-    "datasource": "datasources",
-    "form": "forms",
-    "report": "reports",
-    "explorer": "explorers",
-    "mainwindow": "mainwindow",
-    "wizard": "wizards",
-    "dashboard": "dashboards",
-    "mobile": "mobile",
-    "portal": "portal",
-}
 
 
 # --------------------------------------------------------------------------- text normalisation
@@ -597,113 +585,4 @@ COMMIT;
             "parent_id / custom_flags / category_flags default to the verified sample (FUNC_OTHER, 32768, 1); "
             "copy them from a similar command on the database if needed.",
         ],
-    }
-
-
-# --------------------------------------------------------------------------- example search
-
-
-def resolve_layouts_dir(extra_roots: list[Path] | None = None) -> Path | None:
-    """Locate the exported layouts_xml/ folder."""
-    env = os.environ.get("LAYOUTS_XML_DIR", "").strip()
-    candidates = [Path(env).expanduser()] if env else []
-    data_dir = os.environ.get("KB_DATA_DIR", "").strip()
-    if data_dir:
-        candidates.append(Path(data_dir).expanduser() / "layouts_xml")
-    candidates += [root / "layouts_xml" for root in (extra_roots or [])]
-    candidates.append(Path(__file__).resolve().parents[2] / "layouts_xml")
-    for cand in candidates:
-        if cand.is_dir():
-            return cand
-    return None
-
-
-_COMMANDS_CACHE: dict[str, Any] = {}
-
-
-def _load_commands(base: Path) -> dict[str, dict[str, Any]]:
-    path = base / "_metadata" / "b00command.json"
-    if not path.is_file():
-        return {}
-    stamp = (str(path), path.stat().st_mtime)
-    if _COMMANDS_CACHE.get("stamp") != stamp:
-        import json
-
-        rows = json.loads(path.read_text(encoding="utf-8"))
-        _COMMANDS_CACHE["stamp"] = stamp
-        _COMMANDS_CACHE["data"] = {str(r.get("commandkey", "")).lower(): r for r in rows}
-    return _COMMANDS_CACHE["data"]
-
-
-def find_examples(
-    base: Path,
-    query: str = "",
-    kind: str | None = None,
-    command_filter: str = "",
-    regex: bool = False,
-    limit: int = 5,
-    context: int = 300,
-) -> dict[str, Any]:
-    """Search the exported layouts for a tag, value or pattern and return counts plus snippets."""
-    if not query and not command_filter:
-        raise ValueError("Give query and/or command_filter.")
-    if kind and kind not in LAYOUT_KINDS:
-        raise ValueError(f"kind must be one of {sorted(LAYOUT_KINDS)}.")
-    limit = max(1, min(int(limit), 20))
-    context = max(50, min(int(context), 2000))
-    pattern = re.compile(query if regex else re.escape(query), re.I) if query else None
-
-    commands = _load_commands(base)
-    allowed: set[str] | None = None
-    if command_filter:
-        needle = command_filter.lower()
-        allowed = {
-            k for k, r in commands.items()
-            if needle in " ".join(str(r.get(c, "")) for c in ("commandkey", "dllname", "classname", "ctorargs")).lower()
-        }
-
-    folders = [LAYOUT_KINDS[kind]] if kind else list(LAYOUT_KINDS.values())
-    by_kind: Counter[str] = Counter()
-    hits: list[tuple[int, int, Path, str, list[re.Match[str]], str]] = []
-    for folder in folders:
-        fdir = base / folder
-        if not fdir.is_dir():
-            continue
-        for path in sorted(fdir.glob("*.xml")):
-            cmd_key = path.stem.split("__", 1)[0].lower()
-            if allowed is not None and cmd_key not in allowed:
-                continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            matches = list(pattern.finditer(text)) if pattern else []
-            if pattern and not matches:
-                continue
-            by_kind[folder] += 1
-            hits.append((len(matches), len(text), path, folder, matches[:2], text))
-
-    hits.sort(key=lambda h: (-min(h[0], 3), h[1]))  # files that use it, smallest first
-    examples = []
-    for count, _size, path, folder, matches, text in hits[:limit]:
-        cmd_key = path.stem.split("__", 1)[0].lower()
-        cmd = commands.get(cmd_key, {})
-        snippets = [
-            text[max(0, m.start() - context // 2): m.end() + context // 2].strip() for m in matches
-        ] or [text[:context].strip()]
-        examples.append(
-            {
-                "form": path.stem,
-                "kind": folder,
-                "file": f"{folder}/{path.name}",
-                "matches": count,
-                "command": {k: cmd.get(k, "") for k in ("dllname", "ctorargs", "text")} if cmd else None,
-                "snippets": snippets,
-            }
-        )
-    meta = base / "_metadata" / "b00command.json"
-    snapshot = datetime.fromtimestamp(meta.stat().st_mtime).strftime("%Y-%m-%d") if meta.is_file() else "unknown"
-    return {
-        "snapshot_date": snapshot,
-        "files_matched": len(hits),
-        "by_kind": dict(by_kind),
-        "examples": examples,
-        "note": "Export snapshot, not the live DB: confirm on the database before relying on a value.",
     }

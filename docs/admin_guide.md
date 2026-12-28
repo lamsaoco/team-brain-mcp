@@ -73,6 +73,19 @@ AI nhắc bạn mỗi ngày một lần khi có mục chờ. Trước khi gộp,
 
 Gộp nhầm thì lấy lại bản cũ trong `<KHO>\_contrib\replaced`.
 
+## Xem kho được dùng ra sao
+
+Dashboard cho biết tài liệu, skill nào hay dùng, câu nào không ra kết quả, tài liệu nào quá 90 ngày chưa kiểm chứng.
+
+- **Kho mở qua LAN:** mở `http://<SERVER>:8765/stats`. Ai có link cũng xem được trang này.
+- **Kho trên máy bạn:**
+
+```powershell
+uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp stats --data-dir "<KHO>" --open
+```
+
+Muốn AI đọc nhật ký và đề xuất nên bổ sung gì thì dùng prompt "Xem kho còn thiếu gì" ở đầu trang.
+
 ## Sửa và sao lưu
 
 - **Sửa:** nói "lưu kinh nghiệm này vào kho", hoặc sửa thẳng file `.md`. Có hiệu lực sau khoảng 15 giây. Cách viết: [Viết tài liệu cho kho](authoring_guide.md).

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.7.2-6366f1" alt="Version 0.7.2">
+  <img src="https://img.shields.io/badge/version-0.7.3-6366f1" alt="Version 0.7.3">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -83,7 +83,10 @@ Thêm câu mẫu và mẹo: [Dùng kho hằng ngày](docs/user_guide.md).
 
 Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi nào đang trượt kết quả để ưu tiên bảo trì:
 
-![Dashboard thống kê sử dụng team-brain-mcp](docs/assets/dashboard_preview.png)
+<p align="center">
+  <a href="docs/assets/dashboard_preview.png"><img src="docs/assets/dashboard_preview.png" alt="Dashboard thống kê sử dụng team-brain-mcp" width="720"></a><br>
+  <sub>Giao diện Tối khi mở qua LAN, số liệu minh họa. Bấm vào ảnh để xem cỡ lớn.</sub>
+</p>
 
 - **Khi mở kho qua LAN (`--lan`):** mở trực tiếp `http://<địa-chỉ-máy>:8765/stats` (hoặc `/stats.json`) trên trình duyệt.
 - **Khi chạy trên máy cá nhân (`stdio`):**
@@ -91,7 +94,8 @@ Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi n
   uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp stats --data-dir "<ĐƯỜNG_DẪN_KHO>" --open
   ```
   *(Trong thư mục mã nguồn: `uv run --directory team-brain-mcp team-brain-mcp stats --open`.)*
-- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`** và đổi giao diện **Sáng / Tối** ngay trên trang (chạy hoàn toàn offline, không lưu nội dung hội thoại hay dữ liệu nhạy cảm). Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
+- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`** và đổi giao diện **Sáng / Tối** ngay trên trang, chạy hoàn toàn offline. Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
+- Số liệu lấy từ nhật ký trên máy chạy kho: thời điểm, công cụ, **câu tra cứu**, tài liệu đã mở. Không ghi ai hỏi, không ghi hội thoại với AI. Đặt `KB_USAGE_LOG=0` để tắt nhật ký.
 
 ## Tài liệu
 
@@ -131,7 +135,7 @@ Kho là một thư mục file Markdown. Sửa file là có hiệu lực sau kho�
 
 - GitHub chỉ có chương trình. **Kho tri thức không nằm trên GitHub**, nó ở máy của bạn.
 - Đoạn tài liệu AI đọc sẽ được gửi tới hãng AI bạn dùng: chỉ dùng tài khoản công ty cho phép.
-- Link LAN không có đăng nhập: chỉ mở trong mạng công ty hoặc VPN.
+- Link LAN không có đăng nhập: chỉ mở trong mạng công ty hoặc VPN. Ai có link cũng xem được `/stats`, gồm cả những câu tra cứu không ra kết quả.
 - Người dùng chỉ đọc và đề xuất, chỉ người quản trị sửa được kho.
 
 ## Giấy phép

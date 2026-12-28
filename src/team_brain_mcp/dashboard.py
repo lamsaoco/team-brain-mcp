@@ -520,16 +520,16 @@ def render_dashboard_html(
       <div id="stale-box">{stale_html}</div>
     </section>
     <section class="card">
-      <h2>Gợi ý bảo hành nhanh</h2>
+      <h2>Gợi ý bảo trì nhanh</h2>
       <ul class="list">
         <li><span>Kiểm tra nhóm <b>Zero-hit</b> trước để bổ sung từ đồng nghĩa hoặc tài liệu còn thiếu.</span></li>
-        <li><span>Rà soát lại DB đối với <b>Top 10 tài liệu KB nóng nhất</b> định kỳ mỗi tháng.</span></li>
+        <li><span>Rà soát lại DB đối với <b>nhóm tài liệu KB nóng nhất</b> định kỳ mỗi tháng.</span></li>
         <li><span>Nếu có tool ít được gọi, xem lại mô tả tool và <code>INSTRUCTIONS.md</code>.</span></li>
       </ul>
     </section>
   </div>
 
-  <footer>team-brain-mcp · Zero-dependency local analytics · Không lưu nội dung hội thoại hay dữ liệu nhạy cảm</footer>
+  <footer>team-brain-mcp · Zero-dependency local analytics · Nhật ký có lưu câu tra cứu, không lưu hội thoại</footer>
 </div>
 <script id="tb-data" type="application/json">{embedded_json}</script>
 <script>

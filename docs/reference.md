@@ -27,6 +27,7 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 | `pack --data-dir <KHO>` | Đóng gói kho thành file zip. `--out <THƯ MỤC>` nơi đặt file, `--no-layouts` bỏ mẫu layout, `--send-to http://<SERVER>:8765` máy LAN nhận đề xuất |
 | `init <THƯ MỤC>` | Tạo kho mới có file mẫu, in cấu hình |
 | `--lan --data-dir <KHO>` | Mở cho mạng LAN, in link |
+| `stats --data-dir <KHO>` | Thống kê sử dụng. `--open` mở dashboard trên trình duyệt, `--days <SỐ NGÀY>` chọn kỳ (mặc định `30`, `0` là tất cả), `--json` in dữ liệu thô |
 | `--data-dir <KHO>` | Chạy cho ứng dụng AI trên máy này (ứng dụng tự gọi) |
 
 | Tham số khi chạy | Mặc định | Ý nghĩa |
@@ -37,6 +38,8 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 | `--db-path` | `<KHO>/.cache/team_brain.db` | Nơi đặt chỉ mục |
 | `--enable-layout-tools`, `--disable-layout-tools` | tự động | Bật hoặc ẩn 5 công cụ layout |
 | `--transport`, `--host` | `stdio`, `127.0.0.1` | `--lan` tự đặt thành `streamable-http`, `0.0.0.0` |
+
+Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô ở `/stats.json`, thêm `?days=<SỐ NGÀY>` để chọn kỳ.
 
 `uvx` hỏi GitHub mỗi lần chạy, mất mạng thì lỗi. Thêm `--offline` để dùng bản đã tải, `--refresh` để lấy bản mới nhất. Cấu hình do `install` ghi đã có `--offline`.
 
@@ -77,7 +80,7 @@ Phần lớn không cần đặt, vì tham số ở mục 1 đã đủ.
 | `KB_INSTRUCTIONS_FILE` | `<KHO>/INSTRUCTIONS.md` | File luật chung cho AI |
 | `KB_CONTRIB_DIR` | xem mục 4 | Nơi lưu đề xuất |
 | `KB_USER` | tài khoản máy | Tên ghi trên đề xuất |
-| `KB_USAGE_LOG` | cạnh file chỉ mục | Nhật ký tra cứu, `0` để tắt |
+| `KB_USAGE_LOG` | cạnh file chỉ mục | Nhật ký tra cứu, nguồn số liệu của `stats`. `0` để tắt |
 | `KB_SYNC_COOLDOWN` | `5` | Số giây tối thiểu giữa hai lần quét thư mục |
 | `LAYOUTS_XML_DIR` | `<KHO>/layouts_xml` | Thư mục mẫu layout |
 | `KB_REPO_URL`, `KB_CACHE_DIR` | tắt | Lấy kho từ một Git riêng thay cho `--data-dir`, và nơi lưu bản sao |

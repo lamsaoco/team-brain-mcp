@@ -144,3 +144,19 @@ def test_should_enable_layout_tools_auto_and_flags(tmp_path: Path, monkeypatch: 
 
     monkeypatch.setenv("ENABLE_LAYOUT_TOOLS", "0")
     assert server._should_enable_layout_tools(tmp_path) is False
+
+
+def test_usage_log_rotates_when_exceeding_max_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log_file = tmp_path / "usage_log.jsonl"
+    monkeypatch.setenv("KB_USAGE_LOG", str(log_file))
+    monkeypatch.setenv("KB_USAGE_LOG_MAX_BYTES", "120")
+
+    server._log_usage("search_knowledge", query="first long query string to fill log size")
+    server._log_usage("search_knowledge", query="second long query string to trigger rotation")
+    server._log_usage("search_knowledge", query="third query after rotation")
+
+    rotated = tmp_path / "usage_log.jsonl.1"
+    assert rotated.is_file()
+    assert log_file.is_file()
+    assert "first long query" in rotated.read_text(encoding="utf-8")
+    assert "third query" in log_file.read_text(encoding="utf-8")

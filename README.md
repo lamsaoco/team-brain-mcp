@@ -66,6 +66,8 @@ Thêm câu mẫu và mẹo: [Dùng kho hằng ngày](docs/user_guide.md).
 
 Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi nào đang trượt kết quả để ưu tiên bảo trì:
 
+![Dashboard thống kê sử dụng team-brain-mcp](docs/assets/dashboard_preview.png)
+
 - **Khi mở kho qua LAN (`--lan`):** mở trực tiếp `http://<địa-chỉ-máy>:8765/stats` (hoặc `/stats.json`) trên trình duyệt.
 - **Khi chạy trên máy cá nhân (`stdio`):**
   ```powershell

@@ -77,7 +77,7 @@ when_to_use: "Dùng khi …"   # bắt buộc với file trong skills/, get_skil
 Tham chiếu tới [[view_conventions]].
 
 ```sql
-SELECT 1;  -- khối code ghi đúng tên ngôn ngữ để search_code_examples lọc được
+SELECT 1;  -- khối code ghi đúng tên ngôn ngữ để search_knowledge(code=...) lọc được
 ```
 ````
 

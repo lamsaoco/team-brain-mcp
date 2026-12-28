@@ -34,7 +34,7 @@ Mọi thay đổi sẽ được `team-brain-mcp` tự động nhận diện và 
 - Chia nhỏ mục bằng `##` / `###` để công cụ tìm kiếm trích đúng đoạn cần đọc.
 - Gắn liên kết chéo bằng `[[tên_file_khác]]` (ví dụ [[example_skill]]) để kích hoạt duyệt đồ thị `get_related`.
 
-## 2. Ví dụ khối code mẫu (tìm riêng qua `search_code_examples`)
+## 2. Ví dụ khối code mẫu (tìm riêng qua `search_knowledge(code="sql")`)
 ```sql
 -- Ví dụ câu truy vấn chuẩn của team
 SELECT id, code, name
@@ -65,7 +65,7 @@ _STARTER_INSTRUCTIONS = """\
 TeamBrain = kho tri thức và bộ quy trình (skills) nội bộ đã được kiểm chứng của team. Luôn ưu tiên tra cứu tại đây trước khi đoán.
 BẮT BUỘC:
 1. Trước khi thực hiện tác vụ chuyên môn (viết/review code, thiết kế, kiểm thử, triển khai), gọi get_skill(task="<mô tả ngắn>") và làm theo hướng dẫn trả về.
-2. Trước khi trả lời về kiến trúc, quy chuẩn, nghiệp vụ nội bộ, gọi search_knowledge → get_chunk / get_related (và search_code_examples nếu cần code mẫu).
+2. Trước khi trả lời về kiến trúc, quy chuẩn, nghiệp vụ nội bộ, gọi search_knowledge → get_chunk / get_related (cần code mẫu thì gọi search_knowledge(code="any")).
 3. Nếu kết quả tìm kiếm có recommended_skill, nạp skill đó bằng get_skill trước khi tiếp tục.
 4. Khi xác nhận được tri thức còn thiếu hoặc sai: đề nghị người dùng gửi bằng propose_knowledge. Chỉ sửa thẳng kho khi có review_knowledge (người dùng là quản trị kho).
 """

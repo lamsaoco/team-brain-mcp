@@ -225,3 +225,130 @@ def test_layout_tools_registered_on_server(layouts_dir: Path, monkeypatch: pytes
     assert "error" in json.loads(server.layout_decode("@@@"))
     assert json.loads(server.layout_lint("<root/>"))["ok"] is True
     assert "error" in json.loads(server.gen_registration_sql(command_key="A", screen_type="nope"))
+
+
+@pytest.fixture()
+def local_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KB_USAGE_LOG", "0")
+    monkeypatch.setattr(server, "_shared_mode", False)
+
+
+def _wrapped(b64: str) -> str:
+    return "\n".join(b64[i : i + 76] for i in range(0, len(b64), 76))  # like PostgreSQL encode()
+
+
+@pytest.mark.parametrize("escape", ["real", "repr", "json", "double"])
+def test_decode_from_saved_query_result(tmp_path: Path, local_server: None, escape: str) -> None:
+    values = [_stored(lt.minify_xml(DATASOURCE)), _stored("<root><b>rn\\n</b></root>")]
+    rows = [{"id": i, "b64": _wrapped(v)} for i, v in enumerate(values)]
+    text = {
+        "real": "\n\n---\n".join(r["b64"] for r in rows),
+        "repr": repr(rows),
+        "json": json.dumps(rows),
+        "double": json.dumps([{"type": "text", "text": repr(rows)}]),
+    }[escape]
+    saved = tmp_path / "result.txt"
+    saved.write_text(text, encoding="utf-8")
+    res = json.loads(server.layout_decode(path=str(saved), out_path=str(tmp_path / "A_Original.xml")))
+    assert res["count"] == 2
+    for i, value in enumerate(values, 1):
+        written = tmp_path / f"A_Original_{i}.xml"
+        assert written.read_bytes().decode("utf-8") == lt.decode_layout(value)["xml"]
+        assert "xml" not in res["layouts"][i - 1]
+        if escape != "real":
+            assert f"id': {i - 1}" in res["layouts"][i - 1]["row"].replace('"', "'")
+
+
+def test_payload_rows_name_their_layout() -> None:
+    a, b = _stored("<root><a>1</a></root>"), _stored("<root><a>2</a></root>")
+    listed = json.dumps(json.dumps({"rows": [["EDIT_A", 0, "Layout1", _wrapped(a)], ["EDIT_B", 3, "<DataSource>", _wrapped(a)]]}))
+    found = lt.extract_payloads(listed)
+    assert [v for v, _ in found] == [a, a]  # the same content in two rows is kept twice
+    assert found[1][1] == '"EDIT_B", 3, "<DataSource>", "<this layout>"'
+    pair = repr([{"name": "HRM", "now": a, "last": b}])
+    assert [r for _, r in lt.extract_payloads(pair)] == [
+        "'name': 'HRM', 'now': '<this layout>', 'last': '<other layout>'",
+        "'name': 'HRM', 'now': '<other layout>', 'last': '<this layout>'",
+    ]
+
+
+def test_decode_many_layouts_keeps_the_reply_short(tmp_path: Path, local_server: None) -> None:
+    saved = tmp_path / "r.txt"
+    rows = [{"formname": f"EDIT_{i}", "b64": _wrapped(_stored(f"<root><a>{i}</a></root>"))} for i in range(30)]
+    saved.write_text(repr(rows), encoding="utf-8")
+    assert "out_path" in json.loads(server.layout_decode(path=str(saved)))["error"]
+    res = json.loads(server.layout_decode(path=str(saved), out_path=str(tmp_path / "x.xml")))
+    assert res["count"] == 30 and len(res["layouts"]) == 10
+    index = json.loads(Path(res["index_file"]).read_text(encoding="utf-8"))
+    assert len(index) == 30 and "EDIT_29" in index[29]["row"]
+    assert "<a>29</a>" in Path(index[29]["file"]).read_text(encoding="utf-8")
+
+
+def test_decode_hex_file_and_no_overwrite(tmp_path: Path, local_server: None) -> None:
+    raw = base64.b64decode(_stored("<root><a>1</a></root>"))
+    saved, out = tmp_path / "r.txt", tmp_path / "x.xml"
+    saved.write_text(json.dumps([{"d": "\\x" + raw.hex()}]), encoding="utf-8")
+    assert "file" in json.loads(server.layout_decode(path=str(saved), out_path=str(out)))
+    out.write_text("edited", encoding="utf-8")
+    assert "already exists" in json.loads(server.layout_decode(path=str(saved), out_path=str(out)))["error"]
+    assert out.read_text(encoding="utf-8") == "edited"
+    assert "file" in json.loads(server.layout_decode(path=str(saved), out_path=str(out), overwrite=True))
+
+
+def test_lint_encode_and_registration_from_files(tmp_path: Path, local_server: None) -> None:
+    ds = tmp_path / "ds.xml"
+    ds.write_text(DATASOURCE, encoding="utf-8", newline="")
+    assert json.loads(server.layout_lint(path=str(ds))) == lt.lint_layout(DATASOURCE)
+    lay = tmp_path / "lay.xml"
+    lay.write_text("<root><Execute>NoSuchCommand</Execute></root>", encoding="utf-8")
+    got = json.loads(server.layout_lint(path=str(lay), datasource_path=str(ds)))
+    assert got == lt.lint_layout(lay.read_text(encoding="utf-8"), DATASOURCE)
+
+    enc = json.loads(server.layout_encode(path=str(ds), out_path=str(tmp_path / "ds.b64")))
+    assert "base64" not in enc
+    assert (tmp_path / "ds.b64").read_text(encoding="utf-8") == lt.encode_layout(DATASOURCE)["base64"]
+
+    args = dict(command_key="REP_Demo", register_command=False, user_id=1)
+    res = json.loads(
+        server.gen_registration_sql(**args, layouts=[{"layoutname": "Layout1", "path": str(ds)}], out_dir=str(tmp_path))
+    )
+    assert res["files"] and all(Path(f).is_file() for f in res["files"])
+    again = server.gen_registration_sql(**args, layouts=[{"layoutname": "Layout1", "path": str(ds)}], out_dir=str(tmp_path))
+    assert "already exists" in json.loads(again)["error"]
+
+
+def test_file_arguments_are_checked(tmp_path: Path, local_server: None) -> None:
+    ok = tmp_path / "a.xml"
+    ok.write_text("<root/>", encoding="utf-8")
+    for bad in (
+        server.layout_lint(),
+        server.layout_lint("<root/>", path=str(ok)),
+        server.layout_lint(path="a.xml"),
+        server.layout_lint(path=str(tmp_path / "missing.xml")),
+        server.layout_encode(path=str(ok), out_path=str(tmp_path / "x.ps1")),
+        server.layout_encode(path=str(ok), out_path=str(tmp_path / "no" / "x.b64")),
+    ):
+        assert "error" in json.loads(bad)
+
+
+def test_lan_server_never_touches_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KB_USAGE_LOG", "0")
+    monkeypatch.setattr(server, "_shared_mode", True)
+    f = tmp_path / "a.xml"
+    f.write_text("<root/>", encoding="utf-8")
+    p, stored = str(f), _stored("<root/>")
+    calls = [
+        server.layout_decode(path=p),
+        server.layout_decode(stored, out_path=str(tmp_path / "o.xml")),
+        server.layout_encode(path=p),
+        server.layout_encode("<root/>", out_path=str(tmp_path / "o.b64")),
+        server.layout_lint(path=p),
+        server.layout_lint("<root/>", datasource_path=p),
+        server.gen_registration_sql("REP_A", register_command=False, user_id=1, layouts=[{"layoutname": "Layout1", "path": p}]),
+        server.gen_registration_sql(
+            "REP_A", register_command=False, user_id=1, layouts=[{"layoutname": "Layout1", "xml": "<root/>"}], out_dir=str(tmp_path)
+        ),
+    ]
+    assert all("your own machine" in json.loads(c)["error"] for c in calls)
+    assert [x.name for x in tmp_path.iterdir()] == ["a.xml"]
+    assert "xml" in json.loads(server.layout_decode(stored))

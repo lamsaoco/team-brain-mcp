@@ -150,6 +150,22 @@ def test_graph_traversal_and_cycle_prevention(tmp_path: Path) -> None:
     assert "knowledge_base/query_optimization.md" in cycle_ids
 
 
+def test_related_docs_ranks_explicit_links_first(tmp_path: Path) -> None:
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir()
+    head = "---\ntitle: {0}\nsummary: s\n{1}---\n# {0}\n"
+    (kb / "a.md").write_text(head.format("A", "depends_on: [z]\nrelated_to: [y]\n") + "See [[b]] and [[missing]].\n", encoding="utf-8")
+    (kb / "b.md").write_text(head.format("B", "") + "See [[far]].\n", encoding="utf-8")
+    (kb / "c.md").write_text(head.format("C", "depends_on: [a]\n"), encoding="utf-8")
+    for name in ("y", "z", "far"):
+        (kb / f"{name}.md").write_text(head.format(name, ""), encoding="utf-8")
+    idx = Indexer()
+    idx.rebuild(tmp_path)
+    assert [Path(n["doc_id"]).stem for n in idx.related_docs("a")] == ["z", "y", "b", "c"]
+    deep = idx.related_docs("a", max_depth=3)
+    assert Path(deep[-1]["doc_id"]).stem == "far" and deep[-1]["hops"] == 2
+
+
 def test_read_document_by_id_or_stem(tmp_path: Path) -> None:
     _create_sample_tree(tmp_path)
     idx = Indexer()

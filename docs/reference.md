@@ -49,10 +49,9 @@ Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô
 |---|---|---|
 | `get_skill` | `task` | Chọn quy trình khớp nhất, trả toàn văn kèm tài liệu liên quan |
 | `list_catalog` | `category?`, `tag?`, `detail=False` | Liệt kê tài liệu và skill |
-| `search_knowledge` | `query`, `category?`, `tag?`, `limit=5` | Tìm theo từng mục, có dấu hay không dấu. Kèm `recommended_skill` khi khớp |
-| `get_chunk` | `chunk_id`, `context=0` | Đọc một mục, `context=1..3` để lấy thêm mục liền kề |
-| `search_code_examples` | `query`, `lang?`, `limit=5` | Tìm trong khối code (`sql`, `xml`, `powershell`…) |
-| `get_related` | `doc_id`, `max_depth=2` | Tài liệu liên kết hai chiều |
+| `search_knowledge` | `query`, `category?`, `tag?`, `limit=5`, `code?` | Tìm theo từng mục, có dấu hay không dấu. Kèm `recommended_skill` khi khớp. `code="sql"` (hoặc `xml`, `any`…) trả về khối code mẫu |
+| `get_chunk` | `chunk_id`, `context=0` | Đọc một mục, `context=1..3` để lấy thêm mục liền kề. Kèm `see_also`: tối đa 3 tài liệu nền |
+| `get_related` | `doc_id`, `max_depth=1`, `limit=10` | Tài liệu liên kết hai chiều, liên kết mạnh nhất lên đầu |
 | `read_document` | `doc_id` | Đọc cả file |
 | `propose_knowledge` | `title`, `content`, `reason`, `target_doc`, `section?`, `old_text?`, `evidence?`, `author?` | Gửi đề xuất, không sửa kho. Tự che mật khẩu. Qua LAN bắt buộc `author` |
 | `my_knowledge_requests` | `author?`, `sent=False` | Xuất file kinh nghiệm, xem kết quả duyệt |
@@ -66,6 +65,17 @@ Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô
 | `layout_lint` | Kiểm lỗi XML sau khi sửa |
 | `gen_registration_sql` | Sinh script UP/REVERT đăng ký chức năng mới |
 | `find_layout_examples` | Tìm mẫu layout thật theo loại màn hình |
+
+Khi chạy trên máy cá nhân, các công cụ layout nhận thẳng **đường dẫn file tuyệt đối**, AI không phải chép XML hay base64:
+
+| Công cụ | Đọc từ file | Ghi ra file |
+|---|---|---|
+| `layout_decode` | `path`: file chứa giá trị, kể cả file kết quả truy vấn có nhiều layout | `out_path` (`.xml`). Nhiều layout thì thêm `_1`, `_2`…, mục `row` cho biết là layout nào; trên 10 layout có thêm `*_index.json` |
+| `layout_lint` | `path`, `datasource_path` | |
+| `layout_encode` | `path` | `out_path` (`.b64`, `.txt`) |
+| `gen_registration_sql` | `path` trong từng mục của `layouts` | `out_dir` (các file `.sql`) |
+
+File đã có thì không bị ghi đè, trừ khi truyền `overwrite=True`. Qua link LAN không dùng được đường dẫn file, vì máy chủ không thấy file của bạn.
 
 Trong Claude Code có thể gõ `/mcp__team-brain-mcp__apply_skill <mô tả việc>`. Resource: `skill://{name}`, `teambrain://skills`.
 

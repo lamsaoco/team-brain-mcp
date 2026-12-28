@@ -1215,7 +1215,12 @@ class Indexer:
         lang: str | None = None,
         limit: int = 5,
     ) -> list[dict[str, Any]]:
-        """Search specifically within fenced code blocks (SQL, XML, PowerShell, Python)."""
+        """Find fenced code blocks (SQL, XML, PowerShell, Python).
+
+        Blocks that contain the words come from the code index. Blocks of the sections that best
+        answer the question come from the section index, which ranks everyday wording far better.
+        Both rankings are merged by reciprocal rank.
+        """
         and_q, or_q = _build_fts_queries(
             query,
             phrase_synonyms=self._phrase_synonyms,
@@ -1245,16 +1250,77 @@ class Indexer:
             LIMIT ?
         """
 
-        rows = self.conn.execute(sql, [and_q, *lang_params, safe_limit]).fetchall()
-        if not rows and or_q != and_q:
-            rows = self.conn.execute(sql, [or_q, *lang_params, safe_limit]).fetchall()
+        exact = self.conn.execute(sql, [and_q, *lang_params, 20]).fetchall()
+        # The any-word fallback matches almost everything; it only helps when nothing better exists.
+        items: dict[str, dict[str, Any]] = {}
+        scores: dict[str, float] = {}
 
-        results: list[dict[str, Any]] = []
-        for r in rows:
-            item = dict(r)
-            item["score"] = round(-float(item["score"]), 4)
-            results.append(item)
-        return results
+        def _add(row: Any, rank: int) -> None:
+            sid = str(row["sample_id"])
+            items.setdefault(sid, {k: row[k] for k in row.keys() if k != "score"})
+            weight = 0.4 if str(row["language"]) == "text" else 1.0  # diagrams, untagged blocks
+            scores[sid] = scores.get(sid, 0.0) + weight / (10 + rank)
+
+        for rank, row in enumerate(exact):
+            _add(row, rank)
+        for rank, hit in enumerate(self.search_chunks(query, limit=10)):
+            for row in self.conn.execute(
+                f"""
+                SELECT cs.sample_id, cs.chunk_id, cs.doc_id, cs.language, cs.heading, cs.code
+                FROM code_samples cs WHERE cs.chunk_id = ? {lang_clause} ORDER BY cs.sample_id
+                """,
+                [hit["chunk_id"], *lang_params],
+            ):
+                _add(row, rank)
+        if not items and or_q != and_q:
+            for rank, row in enumerate(self.conn.execute(sql, [or_q, *lang_params, safe_limit])):
+                _add(row, rank)
+
+        order = sorted(items, key=lambda sid: (-scores[sid], sid))[:safe_limit]
+        return [{**items[sid], "score": round(scores[sid], 4)} for sid in order]
+
+    def related_docs(self, doc_id: str, max_depth: int = 1) -> list[dict[str, Any]]:
+        """Linked documents, strongest link first: depends_on, related_to, mentions, then backlinks."""
+        start = self.resolve_doc_id(doc_id)
+        if not start:
+            return []
+        rank = {"depends_on": 0, "related_to": 1, "mentions": 2}
+        links: dict[str, list[tuple[int, str, str]]] = {}
+        for row in self.conn.execute("SELECT source, target, relation_type FROM edges"):
+            source, target, relation = str(row[0]), str(row[1]), str(row[2])
+            links.setdefault(source, []).append((rank.get(relation, 2), relation, target))
+            links.setdefault(target, []).append((rank.get(relation, 2) + 3, f"{relation} (from it)", source))
+        docs = {
+            str(r["doc_id"]): r
+            for r in self.conn.execute("SELECT doc_id, title, category, summary FROM metadata")
+        }
+        seen = {start}
+        frontier = [start]
+        found: list[dict[str, Any]] = []
+        for hop in range(1, max(1, min(max_depth, 4)) + 1):
+            best: dict[str, tuple[int, str]] = {}
+            count: dict[str, int] = {}
+            for node in frontier:
+                for weight, relation, other in links.get(node, []):
+                    if other in seen or other not in docs:
+                        continue
+                    count[other] = count.get(other, 0) + 1
+                    if other not in best or weight < best[other][0]:
+                        best[other] = (weight, relation)
+            frontier = sorted(best, key=lambda d: (best[d][0], -count[d], d))
+            seen.update(frontier)
+            found.extend(
+                {
+                    "doc_id": d,
+                    "title": str(docs[d]["title"]),
+                    "category": str(docs[d]["category"]),
+                    "summary": str(docs[d]["summary"] or ""),
+                    "link": best[d][1],
+                    "hops": hop,
+                }
+                for d in frontier
+            )
+        return found
 
     def get_graph_neighbors(self, doc_id: str, max_depth: int = 2) -> list[dict[str, Any]]:
         """Traverse outgoing and incoming knowledge graph links using a SQLite Recursive CTE."""

@@ -1,7 +1,7 @@
 """Deterministic BRAVO 10R2 layout helpers: ZIP decode/encode, lint, registration SQL, example search.
 
-Pure functions only: no database access and no file writes, so they behave the same on a
-local stdio server and on the shared LAN server. Callers receive text and save it themselves.
+No database access. Only the helpers under "local files" touch the disk; the server calls them
+for a local stdio user only, never on the shared LAN server.
 """
 
 from __future__ import annotations
@@ -89,6 +89,75 @@ def pretty_xml(text: str) -> str:
     body = "\n".join(lines) + "\n"
     # minidom escapes " in text nodes; BRAVO expressions such as Format:"N0"; read better raw.
     return re.sub(r">([^<]*)<", lambda m: ">" + m.group(1).replace("&quot;", '"') + "<", body)
+
+
+# --------------------------------------------------------------------------- local files
+
+_MAX_FILE_BYTES = 20 * 1024 * 1024
+# A base64 ZIP or a \\x hex ZIP inside any text, e.g. a query result saved by the AI app.
+# PostgreSQL wraps base64 at 76 characters, so line breaks (also escaped as \\n) are part of it.
+_PAYLOAD_RE = re.compile(r"UEsDB(?:[A-Za-z0-9+/=]|\\+[nr]|\s)+|\\+x504b0304[0-9a-fA-F]+")
+
+
+def _absolute(path: str) -> Path:
+    p = Path(path.strip()).expanduser()
+    if not p.is_absolute():
+        raise ValueError(f"'{path}' is not an absolute path.")
+    return p
+
+
+def read_text_file(path: str) -> str:
+    """Read a local text file unchanged (BOM and line endings are kept, lint reports them)."""
+    p = _absolute(path)
+    if not p.is_file():
+        raise ValueError(f"File not found: {p}")
+    if p.stat().st_size > _MAX_FILE_BYTES:
+        raise ValueError(f"File is larger than {_MAX_FILE_BYTES // 1024 // 1024} MB: {p}")
+    return p.read_bytes().decode("utf-8")
+
+
+def check_new_file(path: str, suffixes: tuple[str, ...], overwrite: bool = False) -> Path:
+    """Validate an output path: absolute, expected extension, existing folder, no silent overwrite."""
+    p = _absolute(path)
+    if p.suffix.lower() not in suffixes:
+        raise ValueError(f"Output file must end with {' or '.join(suffixes)}: {p}")
+    if not p.parent.is_dir():
+        raise ValueError(f"Folder does not exist: {p.parent}")
+    if p.exists() and not overwrite:
+        raise ValueError(f"File already exists: {p}. Choose another name, or pass overwrite=True to replace it.")
+    return p
+
+
+def write_text_file(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def extract_payloads(text: str) -> list[tuple[str, str]]:
+    """Find every b00layoutdata value in a saved query result: [(value, its row without the values)].
+
+    Rows look like {'id': 1, 'b64': '...'} or ["EDIT_HD", 0, "Layout1", "..."], possibly escaped.
+    """
+    values: list[str] = []
+
+    def _take(m: re.Match[str]) -> str:
+        raw = m.group(0)
+        if raw.startswith("\\"):
+            values.append("\\x" + raw.lstrip("\\")[1:])
+        else:
+            values.append(re.sub(r"\\+[nr]|\s", "", raw))
+        return "\0"
+
+    parts = _PAYLOAD_RE.sub(_take, text).split("\0")
+    found = []
+    for i, value in enumerate(values):
+        before = "[...]".join(parts[max(0, i - 3) : i + 1])[-400:].replace("[...]", "\0")
+        after = "[...]".join(parts[i + 1 : i + 5])[:400].replace("[...]", "\0")
+        before = re.split(r"[{\[]", before)[-1]
+        after = re.split(r"[}\]]", after)[0]
+        row = f"{before}<this layout>{after}".replace("\0", "<other layout>")
+        row = re.sub(r"\s+", " ", re.sub(r"\\+(?=[\"'])", "", row)).strip()
+        found.append((value, row if len(row) <= 300 else row[:299] + "…"))
+    return found
 
 
 # --------------------------------------------------------------------------- decode / encode

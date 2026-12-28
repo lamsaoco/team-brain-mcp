@@ -33,7 +33,7 @@ DEFAULT_SERVER_INSTRUCTIONS = """\
 TeamBrain = the team's verified internal knowledge base and skills. Prefer it over memory or guesses.
 MANDATORY:
 1. Before starting any domain/project task (writing/reviewing code, schema/DDL, specs, configs, test plans, release steps) call get_skill(task="<one-line task>") and follow the returned skill. Tell the user which skill you applied.
-2. Before answering about internal architecture, rules, schemas, APIs or workflows, call search_knowledge, then get_chunk / read_document; code snippets via search_code_examples; linked docs via get_related.
+2. Before answering about internal architecture, rules, schemas, APIs or workflows, call search_knowledge, then get_chunk / read_document; before writing code call search_knowledge(code='sql') (or 'xml', 'any') to copy a proven snippet; linked docs via get_related.
 3. Only after checking TeamBrain, verify against live systems or other tools.
 4. If a search result carries recommended_skill, load it with get_skill before continuing.
 5. When you confirm knowledge that TeamBrain lacks or has wrong, offer to send it with propose_knowledge. Never edit the knowledge files yourself unless review_knowledge is available (= this user is the keeper)."""
@@ -436,7 +436,7 @@ def get_skill(task: str) -> str:
     ]
     related_docs = [
         n
-        for n in idx.get_graph_neighbors(top["doc_id"], max_depth=1)
+        for n in idx.related_docs(top["doc_id"])
         if n.get("category") == "knowledge_base"
     ][:8]
 
@@ -450,7 +450,7 @@ def get_skill(task: str) -> str:
         lines.extend(f"  - {m['name']}: {m['when_to_use'] or m['summary']}" for m in others)
     if related_docs:
         lines.append("- knowledge docs this skill relies on (read_document / get_chunk as needed):")
-        lines.extend(f"  - {n['related_doc']}: {n['title']}" for n in related_docs)
+        lines.extend(f"  - {n['doc_id']}: {n['title']}" for n in related_docs)
     lines.extend(["", "---", "", content])
     return "\n".join(lines)
 
@@ -498,6 +498,7 @@ def search_knowledge(
     category: str | None = None,
     tag: str | None = None,
     limit: int = 5,
+    code: str | None = None,
 ) -> str:
     """Search the team knowledge base and skills; use FIRST for any internal project question.
 
@@ -505,6 +506,7 @@ def search_knowledge(
     workflows, layouts, testing or project conventions. Accepts Vietnamese with or without
     accents (e.g. 'quy tac partition'). Then read full sections with get_chunk or linked docs
     with get_related. When the result contains recommended_skill, load it with get_skill.
+    Before writing code, set code='sql' (or 'xml', 'any') to get verified snippets to copy.
 
     Matching is by words, not meaning: REWRITE everyday wording into the terms a document would
     use ('sếp đi vắng nhờ người khác ký thay' -> 'ủy quyền duyệt chứng từ'). If the top results
@@ -516,8 +518,12 @@ def search_knowledge(
         category: Optional filter ('knowledge_base' or 'skills').
         tag: Optional tag filter.
         limit: Maximum number of chunks to return (1-25).
+        code: Return code blocks instead of text: 'sql', 'xml', 'powershell', 'python'..., or 'any'.
+            category and tag are ignored then.
     """
     idx = _get_indexer()
+    if code and code.strip():
+        return _search_code(idx, query, code.strip().lower(), limit)
     hits = idx.search_chunks(query=query, category=category, tag=tag, limit=limit)
     recommended = _recommend_skill(idx, query) if category != "skills" else None
     _log_usage(
@@ -533,6 +539,36 @@ def search_knowledge(
     payload: dict[str, Any] = {"count": len(results), "results": results}
     if not hits:
         payload["hint"] = "No matching chunks found. Try broader keywords or call list_catalog()."
+    if recommended:
+        payload["recommended_skill"] = recommended
+    payload.update(_contrib_extras(query))
+    return _compact_json(payload)
+
+
+_MAX_SNIPPET_CHARS = 2000
+
+
+def _search_code(idx: Indexer, query: str, lang: str, limit: int) -> str:
+    samples = idx.search_code_examples(query, lang=None if lang == "any" else lang, limit=limit)
+    recommended = _recommend_skill(idx, query)
+    _log_usage(
+        "search_knowledge",
+        query=query,
+        code=lang,
+        hits=len(samples),
+        top=list(dict.fromkeys(s["chunk_id"] for s in samples[:3])),
+        recommended_skill=recommended["name"] if recommended else None,
+    )
+    results = []
+    for s in samples:
+        item = {k: s[k] for k in ("chunk_id", "heading", "language", "code")}
+        if len(item["code"]) > _MAX_SNIPPET_CHARS:
+            item["code"] = item["code"][:_MAX_SNIPPET_CHARS]
+            item["truncated"] = "read the rest with get_chunk"
+        results.append(item)
+    payload: dict[str, Any] = {"count": len(results), "results": results}
+    if not results:
+        payload["hint"] = "No matching code blocks. Try code='any', other terms, or search without code."
     if recommended:
         payload["recommended_skill"] = recommended
     payload.update(_contrib_extras(query))
@@ -566,7 +602,8 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
         context: Number of neighboring sections before and after to include (0 to 3).
     """
     _log_usage("get_chunk", chunk_id=chunk_id)
-    chunk = _get_indexer().get_chunk(chunk_id=chunk_id, context=context)
+    idx = _get_indexer()
+    chunk = idx.get_chunk(chunk_id=chunk_id, context=context)
     if chunk is None:
         return json.dumps(
             {
@@ -576,68 +613,49 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
             ensure_ascii=False,
             indent=2,
         )
+    # Prerequisites the author named explicitly; anything weaker is left to get_related.
+    linked = [n for n in idx.related_docs(chunk["doc_id"]) if n["link"] in ("depends_on", "related_to")]
+    if linked:
+        chunk["see_also"] = {n["doc_id"]: n["title"] for n in linked[:3]}
     return json.dumps(chunk, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
-def search_code_examples(query: str, lang: str | None = None, limit: int = 5) -> str:
-    """Find verified SQL, XML, PowerShell, Python or other code snippets from the team KB.
-
-    Use before writing code, configs or CLI commands to copy the team's proven pattern instead
-    of inventing one. When the result contains recommended_skill, load it with get_skill.
-
-    Args:
-        query: Technical identifiers or keywords (e.g. 'CREATE TEMP TABLE', 'SELECT').
-        lang: Optional language filter ('sql', 'xml', 'powershell', 'python').
-        limit: Maximum number of code snippets to return (1-20).
-    """
-    idx = _get_indexer()
-    samples = idx.search_code_examples(query=query, lang=lang, limit=limit)
-    recommended = _recommend_skill(idx, query)
-    _log_usage(
-        "search_code_examples",
-        query=query,
-        lang=lang,
-        hits=len(samples),
-        recommended_skill=recommended["name"] if recommended else None,
-    )
-    payload: dict[str, Any] = {"query": query, "lang": lang, "count": len(samples), "samples": samples}
-    if not samples:
-        payload["hint"] = "No matching code blocks found. Try removing the lang filter or broadening query."
-    if recommended:
-        payload["recommended_skill"] = recommended
-    return json.dumps(payload, ensure_ascii=False, indent=2)
-
-
-@mcp.tool()
-def get_related(doc_id: str, max_depth: int = 2) -> str:
-    """List documents linked to a knowledge doc or skill ([[wikilinks]], depends_on, related_to).
+def get_related(doc_id: str, max_depth: int = 1, limit: int = 10) -> str:
+    """List the documents most closely linked to a knowledge doc or skill, strongest link first.
 
     Use when one document is not enough: to find prerequisite conventions, gotchas or
     neighbouring modules before changing related tables, layouts or procedures.
 
     Args:
         doc_id: Full doc_id or unique filename stem (e.g. 'sql_reviewer').
-        max_depth: Maximum traversal depth (1 to 4).
+        max_depth: 1 = direct links; 2 to 4 also follow links of links.
+        limit: Maximum number of documents to return (1-50).
     """
     _log_usage("get_related", doc_id=doc_id)
     idx = _get_indexer()
     resolved = idx.resolve_doc_id(doc_id)
     if resolved is None:
-        return json.dumps(
+        return _compact_json(
             {
                 "error": f"Document '{doc_id}' not found.",
                 "hint": "Call list_catalog() to check valid doc_id values.",
-            },
-            ensure_ascii=False,
-            indent=2,
+            }
         )
-    neighbors = idx.get_graph_neighbors(doc_id=resolved, max_depth=max_depth)
-    return json.dumps(
-        {"source_doc": resolved, "count": len(neighbors), "related": neighbors},
-        ensure_ascii=False,
-        indent=2,
-    )
+    found = idx.related_docs(resolved, max_depth=max_depth)
+    shown = found[: max(1, min(limit, 50))]
+    related = [
+        {"doc_id": n["doc_id"], "title": n["title"], "summary": _shorten(n["summary"], 160), "link": n["link"]}
+        for n in shown
+    ]
+    payload: dict[str, Any] = {"source_doc": resolved, "count": len(related), "total": len(found), "related": related}
+    if len(found) > len(shown):
+        payload["hint"] = "Weaker links are left out; raise limit to see them."
+    return _compact_json(payload)
+
+
+def _shorten(text: str, size: int) -> str:
+    return text if len(text) <= size else text[: size - 1].rstrip() + "…"
 
 
 @mcp.tool()
@@ -859,61 +877,150 @@ def _json(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+_MAX_INLINE_LAYOUTS = 3  # returned as text in the reply
+_MAX_LISTED_LAYOUTS = 10  # more than this: the full list goes to an index file
+_LAYOUT_ERRORS = (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile)
+
+
+def _require_local(*paths: Any) -> None:
+    """File paths are for a local user only: on the LAN they would point at the server's own disk."""
+    if _shared_mode and any(paths):
+        raise ValueError("File paths work only when the server runs on your own machine. Pass the text instead.")
+
+
+def _text_or_file(text: str | None, path: str | None, name: str) -> str:
+    if bool(text) == bool(path):
+        raise ValueError(f"Pass either {name} or its file path, not both and not neither.")
+    return layout_tools.read_text_file(path) if path else str(text)
+
+
 @mcp.tool()
-def layout_decode(layoutdata: str, pretty: bool = True) -> str:
-    """Turn a dbo.b00layoutdata value into readable XML (unzip + tab-indented, LF, no BOM).
+def layout_decode(
+    layoutdata: str | None = None,
+    pretty: bool = True,
+    path: str | None = None,
+    out_path: str | None = None,
+    overwrite: bool = False,
+) -> str:
+    """Turn dbo.b00layoutdata values into readable XML (unzip + tab-indented, LF, no BOM).
 
     Use this instead of writing Python to unzip a layout. Get the value with
-    `SELECT encode(layoutdata, 'base64') FROM dbo.b00layoutdata WHERE id = ...` (or pass \\x hex).
-    Returns JSON: xml, zip_entry, zip_bytes, zip_md5 (compare with md5(layoutdata) on the DB), warnings.
-    Save the xml as *_Original.xml before editing.
+    `SELECT encode(layoutdata, 'base64') FROM dbo.b00layoutdata WHERE id = ...`.
+    When the query result was saved to a file, pass that file as path: never copy long base64 by
+    hand. The file may hold several layouts. With out_path the XML goes to disk, not into the chat.
+    Returns JSON: zip_bytes, zip_md5 (compare with md5(layoutdata) on the DB), warnings, and xml or
+    the written file.
 
     Args:
-        layoutdata: base64 text (line breaks allowed) or \\x hex of the bytea.
+        layoutdata: base64 text (line breaks allowed) or \\x hex of the bytea. Short values only.
         pretty: False returns the stored XML unchanged except BOM/line endings.
+        path: Absolute path of a file containing the value(s), e.g. a saved query result.
+        out_path: Absolute path of the .xml to write, e.g. '.../EDIT_HD_Original.xml'. Several
+            layouts get _1, _2... in file order; 'row' shows the other columns of each one, so
+            select id, formname and layoutname too. Long lists go to *_index.json.
+        overwrite: Replace existing output files.
     """
-    _log_usage("layout_decode", size=len(layoutdata))
+    _log_usage("layout_decode", size=len(layoutdata or ""), from_file=bool(path), to_file=bool(out_path))
     try:
-        return _json(layout_tools.decode_layout(layoutdata, pretty=pretty))
-    except (ValueError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        _require_local(path, out_path)
+        source = _text_or_file(layoutdata, path, "layoutdata")
+        rows = (layout_tools.extract_payloads(source) if path else None) or [(source, "")]
+        if len(rows) > _MAX_INLINE_LAYOUTS and not out_path:
+            raise ValueError(f"The file holds {len(rows)} layouts. Pass out_path to write them to disk.")
+        decoded = [layout_tools.decode_layout(v, pretty=pretty) for v, _ in rows]
+        if len(decoded) > 1:
+            for item, (_, row) in zip(decoded, rows):
+                item["row"] = row  # id, formname...: tells which layout this is
+        if out_path:
+            base = Path(out_path)
+            names = [out_path] if len(decoded) == 1 else [
+                str(base.with_name(f"{base.stem}_{i}{base.suffix}")) for i in range(1, len(decoded) + 1)
+            ]
+            targets = [layout_tools.check_new_file(n, (".xml",), overwrite) for n in names]
+            if len(decoded) > _MAX_LISTED_LAYOUTS:
+                index_path = layout_tools.check_new_file(
+                    str(base.with_name(f"{base.stem}_index.json")), (".json",), overwrite
+                )
+            for item, target in zip(decoded, targets):
+                layout_tools.write_text_file(target, item.pop("xml"))
+                item["file"] = str(target)
+        payload: dict[str, Any] = decoded[0]
+        if len(decoded) > 1:
+            payload = {"count": len(decoded), "layouts": decoded}
+        if len(decoded) > _MAX_LISTED_LAYOUTS:
+            payload["layouts"] = decoded[:_MAX_LISTED_LAYOUTS]
+            payload["index_file"] = str(index_path)
+            layout_tools.write_text_file(index_path, _json(decoded))
+        payload["next"] = "Keep this original. Edit a copy (*_New.xml), then check it with layout_lint" + (
+            "." if _shared_mode else "(path=...)."
+        )
+        return _json(payload)
+    except _LAYOUT_ERRORS as exc:
         return _json({"error": str(exc)})
 
 
 @mcp.tool()
-def layout_encode(xml: str) -> str:
+def layout_encode(
+    xml: str | None = None, path: str | None = None, out_path: str | None = None, overwrite: bool = False
+) -> str:
     """Pack layout XML the way BRAVO stores it: minified, UTF-8 without BOM, ZIP entry 'Xml', base64.
 
     Use when a layout must go into the DB by script. For NEW layouts prefer gen_registration_sql,
     which wraps this in UP/REVERT scripts. Edits to EXISTING layouts are delivered as
     *_Original.xml + *_New.xml, not as an UPDATE script, unless the user asks for one.
-    Returns JSON: base64, zip_bytes, zip_md5, xml_bytes (round trip already verified).
+    Returns JSON: base64 (or the written file), zip_bytes, zip_md5, xml_bytes (round trip verified).
 
     Args:
-        xml: Full layout XML text (pretty or minified).
+        xml: Full layout XML text (pretty or minified). Pass path instead when it is in a file.
+        path: Absolute path of the layout XML file.
+        out_path: Absolute path of a .b64 or .txt file to write the base64 to.
+        overwrite: Replace an existing output file.
     """
-    _log_usage("layout_encode", size=len(xml))
+    _log_usage("layout_encode", size=len(xml or ""), from_file=bool(path))
     try:
-        return _json(layout_tools.encode_layout(xml))
-    except ValueError as exc:
+        _require_local(path, out_path)
+        result = layout_tools.encode_layout(_text_or_file(xml, path, "xml"))
+        if out_path:
+            target = layout_tools.check_new_file(out_path, (".b64", ".txt"), overwrite)
+            layout_tools.write_text_file(target, result.pop("base64"))
+            result["file"] = str(target)
+        return _json(result)
+    except _LAYOUT_ERRORS as exc:
         return _json({"error": str(exc)})
 
 
 @mcp.tool()
-def layout_lint(xml: str, datasource_xml: str | None = None) -> str:
+def layout_lint(
+    xml: str | None = None,
+    datasource_xml: str | None = None,
+    path: str | None = None,
+    datasource_path: str | None = None,
+) -> str:
     """Check a BRAVO layout XML before delivery; use after every layout edit.
 
+    The XML is in a file? Pass only path (and datasource_path): no need to paste the content.
     Errors (must fix): not well-formed, duplicate sibling node names.
     Warnings: missing any of the 5 languages in Text/Caption, two comments in a row (Layout
     Designer drops the 2nd), &quot; in text values, \\r\\r\\n line endings, BOM, and - when
-    datasource_xml is given - <Execute> calling an evaluator not defined in the <DataSource>.
+    the <DataSource> is given - <Execute> calling an evaluator not defined in it.
     A <DataSource> also gets a summary of Validators and AllowNulls=False columns.
 
     Args:
         xml: Layout XML to check (<DataSource>, Layout1, SubLayout, MainWindow...).
         datasource_xml: Optional <DataSource> XML of the same form, to check <Execute> references.
+        path: Absolute path of the layout XML file, instead of xml.
+        datasource_path: Absolute path of the <DataSource> file, instead of datasource_xml.
     """
-    _log_usage("layout_lint", size=len(xml), with_datasource=bool(datasource_xml))
-    return _json(layout_tools.lint_layout(xml, datasource_xml))
+    _log_usage(
+        "layout_lint", size=len(xml or ""), from_file=bool(path), with_datasource=bool(datasource_xml or datasource_path)
+    )
+    try:
+        _require_local(path, datasource_path)
+        text = _text_or_file(xml, path, "xml")
+        datasource = layout_tools.read_text_file(datasource_path) if datasource_path else datasource_xml
+        return _json(layout_tools.lint_layout(text, datasource))
+    except _LAYOUT_ERRORS as exc:
+        return _json({"error": str(exc)})
 
 
 @mcp.tool()
@@ -930,6 +1037,8 @@ def gen_registration_sql(
     category_flags: int = 1,
     register_command: bool = True,
     author: str | None = None,
+    out_dir: str | None = None,
+    overwrite: bool = False,
 ) -> str:
     """Generate idempotent UP + REVERT SQL that registers a NEW BRAVO function and its NEW layouts.
 
@@ -938,14 +1047,16 @@ def gen_registration_sql(
     SET LOCAL search_path = dbo, public, WHERE NOT EXISTS guards, size/md5 checks, and a REVERT that
     deletes only what was added. Not for editing existing layouts (deliver *_Original/*_New.xml).
     Returns JSON: files {name: sql}, run_order, layouts (sizes, md5), warnings, notes.
-    The caller saves the files and adds the package's running number to their names.
+    With out_dir the scripts are written there and files lists only their paths. Otherwise save them.
+    Add the package's running number to their names.
 
     Args:
         command_key: New command key / formname, e.g. 'REP05_MyReport', 'EDIT_MyCat'.
         screen_type: explorer | editor | report | uspcaller | wizard | dashboard (sets dllname/classname).
         texts: Names in 6 languages: {vi, en, fr, ja, zh, ko} - all required.
         user_id: b00user id for createdby/modifiedby of layouts (required when layouts are given).
-        layouts: [{layoutname: '<DataSource>'|'Layout1'|<sublayout>, xml: str, istemplate?: int}];
+        layouts: [{layoutname: '<DataSource>'|'Layout1'|<sublayout>, path: str, istemplate?: int}];
+            path = absolute path of the XML file; give xml (the text) instead when there is no file.
             istemplate defaults to 3 for <DataSource>, 0 for Layout1, 4 otherwise.
         ctorargs: Required for explorer/editor (e.g. 'TemplateName=CatEditor;'); report '' and
             uspcaller 'Mode=UspCaller;' by default.
@@ -955,6 +1066,8 @@ def gen_registration_sql(
         category_flags: b00command.categoryflags (verified sample: 1 = Accounting).
         register_command: False = only the layout scripts (command already exists).
         author: Optional name for the header comment.
+        out_dir: Existing folder (absolute path) to write the .sql files to.
+        overwrite: Replace existing files in out_dir.
     """
     _log_usage(
         "gen_registration_sql",
@@ -963,6 +1076,11 @@ def gen_registration_sql(
         layouts=[str(item.get("layoutname", "")) for item in (layouts or []) if isinstance(item, dict)],
     )
     try:
+        _require_local(out_dir, *(item.get("path") for item in layouts or []))
+        layouts = [
+            {**{k: v for k, v in item.items() if k != "path"}, "xml": _text_or_file(item.get("xml"), item.get("path"), "xml")}
+            for item in layouts or []
+        ] or None
         result = layout_tools.build_registration_sql(
             command_key=command_key,
             screen_type=screen_type,
@@ -977,7 +1095,15 @@ def gen_registration_sql(
             register_command=register_command,
             author=author,
         )
-    except (ValueError, KeyError, TypeError) as exc:
+        if out_dir:
+            targets = {
+                name: layout_tools.check_new_file(str(Path(out_dir) / name), (".sql",), overwrite)
+                for name in result["files"]
+            }
+            for name, target in targets.items():
+                layout_tools.write_text_file(target, result["files"][name])
+            result["files"] = [str(target) for target in targets.values()]
+    except _LAYOUT_ERRORS as exc:
         return _json({"error": str(exc)})
     return _json(result)
 

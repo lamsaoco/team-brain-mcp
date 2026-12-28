@@ -270,6 +270,69 @@ def _run_install_cli(
         print(json.dumps({"mcpServers": {apps.NAME: entry}}, ensure_ascii=False, indent=2))
 
 
+def _run_stats_cli(
+    argv: list[str],
+    build_stats: Callable[[int], dict[str, Any]] | None = None,
+) -> None:
+    parser = argparse.ArgumentParser(
+        prog="team-brain-mcp stats",
+        description="Show usage analytics from usage_log.jsonl or open the lightweight HTML dashboard.",
+    )
+    parser.add_argument("--data-dir", default="", help="Override KB_DATA_DIR folder.")
+    parser.add_argument("--days", type=int, default=30, help="Window in days (0 = all time; default: 30).")
+    parser.add_argument("--json", action="store_true", help="Print raw JSON stats.")
+    parser.add_argument("--open", action="store_true", help="Write .cache/dashboard.html and open in browser.")
+    args = parser.parse_args(argv)
+
+    if args.data_dir:
+        os.environ["KB_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
+        reset_default_syncer()
+
+    if build_stats is None:
+        from team_brain_mcp import server as _server
+
+        _get_stats = _server._build_stats
+    else:
+        _get_stats = build_stats
+    stats = _get_stats(args.days)
+
+    if args.json:
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return
+
+    if args.open:
+        import webbrowser
+        from team_brain_mcp import dashboard
+
+        windows = {d: (stats if d == args.days else _get_stats(d)) for d in (7, 30, 0)}
+        windows.setdefault(args.days, stats)
+        out = Path(stats["data_dir"]) / ".cache" / "dashboard.html"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(dashboard.render_dashboard_html(stats, host="", all_windows=windows), encoding="utf-8")
+        webbrowser.open(out.as_uri())
+        print(f"Đã mở Dashboard tại: {out}")
+        return
+
+    label = f"{args.days} ngày gần nhất" if args.days > 0 else "toàn bộ thời gian"
+    print(f"=== Team Brain MCP — Thống kê ({label}) ===")
+    print(f"Tổng lượt gọi tool : {stats['total_calls']} ({stats['unique_days']} ngày có hoạt động)")
+    print(f"Search hit rate    : {stats['hit_rate_pct']}% ({stats['search_total']} tìm, {stats['zero_hit_count']} trắng tay)")
+    print(f"Kho tri thức       : {stats['catalog_kb_count']} tài liệu, {stats['catalog_skills_count']} skills ({stats['unread_docs_count']} chưa mở)")
+    print(f"Cần bảo trì        : {stats['pending_contrib']} đề xuất chờ duyệt, {len(stats['stale_docs'])} quá hạn >90 ngày")
+    if stats["tools"]:
+        print("\nTop Tools:")
+        for t in stats["tools"][:8]:
+            print(f"  - {t['name']:<24} {t['count']:>4} ({t['pct']}%)")
+    if stats["hot_docs"]:
+        print("\nTop Tài liệu KB nóng nhất:")
+        for d in stats["hot_docs"][:8]:
+            print(f"  - {d['count']:>4}  {d['doc_id']}")
+    if stats["zero_hit_queries"]:
+        print("\nCâu hỏi trắng tay (Zero-hit):")
+        for z in stats["zero_hit_queries"][:8]:
+            print(f"  - ({z['count']}) {z['query']}")
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run team-brain-mcp server. Other commands: init (new KB folder), pack and install (KB as a zip file)."

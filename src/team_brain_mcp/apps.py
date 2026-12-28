@@ -146,6 +146,7 @@ Xong thì hướng dẫn tôi mở lại ứng dụng, rồi gọi thử công c
 
 <h2>Dùng thử</h2>
 <p>Mở lại ứng dụng AI rồi hỏi: "Kho team-brain đang có những tài liệu và skill nào?"</p>
+<p style="margin-top:24px;font-size:13px;color:#6b7280"><a href="/stats">Xem thống kê sử dụng (Dashboard)</a></p>
 <script>
 document.querySelectorAll("pre").forEach(function (box) {
   var button = document.createElement("button");
@@ -175,17 +176,43 @@ def setup_page(host: str) -> str:
 
 
 class SetupPage:
-    """ASGI layer: browsers get the page, with or without /mcp in the address; MCP clients pass through."""
+    """ASGI layer: browsers get the setup page (or /stats dashboard); MCP clients pass through."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, stats_provider: Any = None) -> None:
         self.app = app
+        self.stats_provider = stats_provider
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope["method"] == "GET" and scope["path"].rstrip("/") in ("", "/mcp"):
-            headers = {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
-            if scope["path"] == "/" or "text/html" in headers.get("accept", ""):
-                from starlette.responses import HTMLResponse
+        if scope["type"] == "http" and scope["method"] == "GET":
+            path = scope["path"].rstrip("/")
+            if path in ("/stats", "/stats.json") and self.stats_provider is not None:
+                from urllib.parse import parse_qs
 
-                await HTMLResponse(setup_page(headers.get("host", "")))(scope, receive, send)
+                from starlette.responses import HTMLResponse, JSONResponse
+
+                from team_brain_mcp import dashboard
+
+                headers = {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
+                qs = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+                try:
+                    days = max(0, min(3650, int(qs.get("days", ["30"])[0])))
+                except ValueError:
+                    days = 30
+                stats = self.stats_provider(days)
+                if path == "/stats.json":
+                    await JSONResponse(stats)(scope, receive, send)
+                else:
+                    windows = {d: (stats if d == days else self.stats_provider(d)) for d in (7, 30, 0)}
+                    windows.setdefault(days, stats)
+                    await HTMLResponse(
+                        dashboard.render_dashboard_html(stats, headers.get("host", ""), all_windows=windows)
+                    )(scope, receive, send)
                 return
+            if path in ("", "/mcp"):
+                headers = {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
+                if scope["path"] == "/" or "text/html" in headers.get("accept", ""):
+                    from starlette.responses import HTMLResponse
+
+                    await HTMLResponse(setup_page(headers.get("host", "")))(scope, receive, send)
+                    return
         await self.app(scope, receive, send)

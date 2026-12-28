@@ -52,7 +52,7 @@ _LAYOUT_TOOL_NAMES = (
 class _Server(MCPServer):
     def streamable_http_app(self, **kwargs: Any) -> Any:
         app = super().streamable_http_app(**kwargs)
-        app.add_middleware(apps.SetupPage)
+        app.add_middleware(apps.SetupPage, stats_provider=_build_stats)
         return app
 
 
@@ -1089,9 +1089,36 @@ from team_brain_mcp.cli import (
     _run_init_cli,
     _run_install_cli as _cli_run_install,
     _run_pack_cli,
+    _run_stats_cli as _cli_run_stats,
     _uvx_command,
     init_workspace,
 )
+
+
+def _build_stats(days: int = 30) -> dict[str, Any]:
+    from team_brain_mcp import dashboard
+
+    active_dir = get_default_syncer().active_dir
+    try:
+        idx = _get_indexer()
+        catalog = idx.list_catalog()
+    except Exception:
+        catalog = []
+    try:
+        pending = len(_contrib_store().list(status="pending"))
+    except Exception:
+        pending = 0
+    return dashboard.collect_stats(
+        data_dir=active_dir,
+        log_path=_usage_log_path(),
+        days=days,
+        catalog=catalog,
+        pending_contrib=pending,
+    )
+
+
+def _run_stats_cli(argv: list[str]) -> None:
+    _cli_run_stats(argv, build_stats=_build_stats)
 
 
 def _rebuild_and_count() -> list[str]:
@@ -1114,7 +1141,12 @@ def main(argv: list[str] | None = None) -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8")  # in a log or read by an AI agent; the text is Vietnamese
-    commands = {"init": _run_init_cli, "pack": _run_pack_cli, "install": _run_install_cli}
+    commands = {
+        "init": _run_init_cli,
+        "pack": _run_pack_cli,
+        "install": _run_install_cli,
+        "stats": _run_stats_cli,
+    }
     if raw_argv and raw_argv[0] in commands:
         commands[raw_argv[0]](raw_argv[1:])
         return
@@ -1156,7 +1188,8 @@ def main(argv: list[str] | None = None) -> None:
                 print(
                     f"=== team-brain-mcp ===\n"
                     f"Kho đang mở cho mạng LAN: {active_dir}\n\n"
-                    f"  Gửi đồng nghiệp link này:  http://{_detect_lan_ip()}:{args.port}\n\n"
+                    f"  Gửi đồng nghiệp link này:  http://{_detect_lan_ip()}:{args.port}\n"
+                    f"  Dashboard thống kê:        http://{_detect_lan_ip()}:{args.port}/stats\n\n"
                     "Họ mở link bằng trình duyệt là thấy cách thêm kho vào từng ứng dụng AI.\n"
                     "Để nguyên cửa sổ này: đóng lại là ngừng dùng chung.\n",
                     file=sys.stderr,

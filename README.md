@@ -62,6 +62,18 @@ Cứ hỏi như bình thường, AI tự tra kho:
 
 Thêm câu mẫu và mẹo: [Dùng kho hằng ngày](docs/user_guide.md).
 
+## Thống kê sử dụng (Dashboard)
+
+Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi nào đang trượt kết quả để ưu tiên bảo trì:
+
+- **Khi mở kho qua LAN (`--lan`):** mở trực tiếp `http://<địa-chỉ-máy>:8765/stats` (hoặc `/stats.json`) trên trình duyệt.
+- **Khi chạy trên máy cá nhân (`stdio`):**
+  ```powershell
+  uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp stats --data-dir "<ĐƯỜNG_DẪN_KHO>" --open
+  ```
+  *(Trong thư mục mã nguồn: `uv run --directory team-brain-mcp team-brain-mcp stats --open`.)*
+- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`** và đổi giao diện **Sáng / Tối** ngay trên trang (chạy hoàn toàn offline, không lưu nội dung hội thoại hay dữ liệu nhạy cảm). Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
+
 ## Tài liệu
 
 | Bạn là | Đọc |

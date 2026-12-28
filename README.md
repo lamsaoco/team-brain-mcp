@@ -85,7 +85,7 @@ Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi n
 
 <p align="center">
   <a href="docs/assets/dashboard_preview.png"><img src="docs/assets/dashboard_preview.png" alt="Dashboard thống kê sử dụng team-brain-mcp" width="720"></a><br>
-  <sub>Giao diện Tối khi mở qua LAN, số liệu minh họa. Bấm vào ảnh để xem cỡ lớn.</sub>
+  <sub>Giao diện Tối khi mở trên máy cá nhân, số liệu minh họa. Mở qua LAN thì có thêm nút “Hướng dẫn cài”. Bấm vào ảnh để xem cỡ lớn.</sub>
 </p>
 
 - **Khi mở kho qua LAN (`--lan`):** mở trực tiếp `http://<địa-chỉ-máy>:8765/stats` (hoặc `/stats.json`) trên trình duyệt.

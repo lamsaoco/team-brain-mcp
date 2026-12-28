@@ -137,6 +137,12 @@ def test_should_enable_layout_tools_auto_and_flags(tmp_path: Path, monkeypatch: 
 
     assert server._should_enable_layout_tools(tmp_path) is False
     assert server._should_enable_layout_tools(tmp_path, enable_flag=True) is True
+    (tmp_path / "INSTRUCTIONS.md").write_text("Layout work: use layout_decode.", encoding="utf-8")
+    assert server._should_enable_layout_tools(tmp_path) is True  # no export, but the team works on layouts
+    removed: list[str] = []
+    monkeypatch.setattr(server.mcp, "remove_tool", removed.append)
+    assert server._configure_layout_tools(tmp_path) is True and removed == ["find_layout_examples"]
+    (tmp_path / "INSTRUCTIONS.md").unlink()
 
     monkeypatch.setenv("ENABLE_LAYOUT_TOOLS", "1")
     assert server._should_enable_layout_tools(tmp_path) is True

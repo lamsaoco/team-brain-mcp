@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.8.0-6366f1" alt="Version 0.8.0">
+  <img src="https://img.shields.io/badge/version-0.8.1-6366f1" alt="Version 0.8.1">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -129,7 +129,7 @@ Kho là một thư mục file Markdown. Sửa file là có hiệu lực sau kho�
 |---|---|
 | Tra cứu (6) | `get_skill`, `list_catalog`, `search_knowledge` (tìm cả code mẫu), `get_chunk`, `get_related`, `read_document` |
 | Đề xuất (2, thêm 1 cho quản trị) | `propose_knowledge`, `my_knowledge_requests`, `review_knowledge` |
-| Layout BRAVO 10R2 (5, chỉ khi kho có `layouts_xml/`) | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples` |
+| Layout BRAVO 10R2 (4, thêm 1 khi máy có `layouts_xml/`) | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql`, `find_layout_examples` |
 
 ## An toàn
 

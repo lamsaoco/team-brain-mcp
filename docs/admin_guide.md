@@ -53,7 +53,7 @@ Chọn một hoặc dùng cả hai:
 | Kinh nghiệm | Tự vào hàng chờ | Đồng nghiệp gửi file lại |
 | Hợp với | Người ở văn phòng, có VPN | Người hay đi khách hàng, dùng Claude Desktop |
 
-Tùy chọn của `pack`: `--no-layouts` bỏ mẫu layout (10 MB còn 1 MB); `--send-to http://<SERVER>:8765` để đề xuất của người dùng file tự gửi về máy LAN.
+File kho **không kèm layout** của chương trình: khi cần, AI lấy bản mới nhất từ DB qua MCP `postgres`. Tùy chọn của `pack`: `--with-layouts` đóng gói cả `layouts_xml/`, gần như trọn bộ giao diện, chỉ gửi khi thật cần; `--send-to http://<SERVER>:8765` để đề xuất của người dùng file tự gửi về máy LAN.
 
 Tin nhắn mẫu:
 

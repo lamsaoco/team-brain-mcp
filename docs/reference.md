@@ -24,7 +24,7 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 | Lệnh | Tác dụng |
 |---|---|
 | `install [FILE.zip] [--manual]` | Cài hoặc cập nhật kho, tự thêm vào ứng dụng AI. Không ghi file thì lấy `team-brain-kb_*.zip` mới nhất trong Downloads, Desktop hoặc thư mục hiện tại. `--manual` chỉ in cấu hình |
-| `pack --data-dir <KHO>` | Đóng gói kho thành file zip. `--out <THƯ MỤC>` nơi đặt file, `--no-layouts` bỏ mẫu layout, `--send-to http://<SERVER>:8765` máy LAN nhận đề xuất |
+| `pack --data-dir <KHO>` | Đóng gói kho thành file zip. `--out <THƯ MỤC>` nơi đặt file, `--with-layouts` kèm cả `layouts_xml/` (mặc định không kèm), `--send-to http://<SERVER>:8765` máy LAN nhận đề xuất |
 | `init <THƯ MỤC>` | Tạo kho mới có file mẫu, in cấu hình |
 | `--lan --data-dir <KHO>` | Mở cho mạng LAN, in link |
 | `stats --data-dir <KHO>` | Thống kê sử dụng. `--open` mở dashboard trên trình duyệt, `--days <SỐ NGÀY>` chọn kỳ (mặc định `30`, `0` là tất cả), `--json` in dữ liệu thô |
@@ -57,14 +57,14 @@ Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô
 | `my_knowledge_requests` | `author?`, `sent=False` | Xuất file kinh nghiệm, xem kết quả duyệt |
 | `review_knowledge` | `action`, `ids?`, `note?`, `source?` | `list`, `show`, `import`, `accept`, `reject`. Chỉ có khi chạy với `--admin` |
 
-**Layout BRAVO 10R2** (chỉ hiện khi kho có `layouts_xml/`, chỉ xử lý văn bản, không chạm DB):
+**Layout BRAVO 10R2** (hiện khi `INSTRUCTIONS.md` của kho nhắc tới `layout_decode` hoặc máy có `layouts_xml/`; không chạm DB):
 
 | Công cụ | Tác dụng |
 |---|---|
 | `layout_decode`, `layout_encode` | Giải nén, đóng gói `b00layoutdata` |
 | `layout_lint` | Kiểm lỗi XML sau khi sửa |
 | `gen_registration_sql` | Sinh script UP/REVERT đăng ký chức năng mới |
-| `find_layout_examples` | Tìm mẫu layout thật theo loại màn hình |
+| `find_layout_examples` | Tìm mẫu layout thật theo loại màn hình. Chỉ có khi máy có `layouts_xml/` |
 
 Khi chạy trên máy cá nhân, các công cụ layout nhận thẳng **đường dẫn file tuyệt đối**, AI không phải chép XML hay base64:
 

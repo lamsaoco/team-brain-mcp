@@ -2,7 +2,8 @@
 
 The keeper decides who gets the file; the server never offers it for download.
 
-- `team-brain-mcp pack`: one zip with the documents, skills and layout samples, nothing else.
+- `team-brain-mcp pack`: one zip with the documents and skills, nothing else. The layout export
+  (layouts_xml/) is the whole screen design of the product, so it goes in only when asked for.
 - `team-brain-mcp install <zip>`: unpacks it into ~/.team-brain-mcp/kb. The same command installs a
   newer edition; it removes only files that an earlier package brought.
 """
@@ -37,7 +38,7 @@ def _has_documents(names: list[str]) -> bool:
 # -- the keeper's side ---------------------------------------------------------
 
 
-def pack(root: Path, out_dir: Path, send_to: str = "", layouts: bool = True) -> Path:
+def pack(root: Path, out_dir: Path, send_to: str = "", layouts: bool = False) -> Path:
     """Write team-brain-kb_<date>.zip with the knowledge base in `root` and return its path."""
     files: dict[str, Path] = {}
     for top in CONTENT:

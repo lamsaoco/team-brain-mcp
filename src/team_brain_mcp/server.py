@@ -105,7 +105,10 @@ def _should_enable_layout_tools(
         return False
     if raw_env in {"1", "on", "true", "yes"}:
         return True
-    return layout_tools.resolve_layouts_dir([active_dir]) is not None
+    # The export is needed by find_layout_examples only; a team that works on layouts says so in its rules.
+    return layout_tools.resolve_layouts_dir([active_dir]) is not None or "layout_decode" in load_server_instructions(
+        active_dir
+    )
 
 
 def _configure_layout_tools(
@@ -113,10 +116,13 @@ def _configure_layout_tools(
     enable_flag: bool = False,
     disable_flag: bool = False,
 ) -> bool:
-    """Hide the 5 BRAVO layout tools when disabled or when no layouts_xml/ export is present."""
+    """Hide the BRAVO layout tools for teams that do not use them, and the example search without an export."""
     enabled = _should_enable_layout_tools(active_dir, enable_flag=enable_flag, disable_flag=disable_flag)
-    if not enabled and hasattr(mcp, "remove_tool"):
-        for tool_name in _LAYOUT_TOOL_NAMES:
+    hidden: tuple[str, ...] = () if enabled else _LAYOUT_TOOL_NAMES
+    if enabled and layout_tools.resolve_layouts_dir([active_dir]) is None:
+        hidden = ("find_layout_examples",)
+    if hasattr(mcp, "remove_tool"):
+        for tool_name in hidden:
             try:
                 mcp.remove_tool(tool_name)
             except Exception:

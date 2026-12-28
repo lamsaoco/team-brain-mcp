@@ -191,11 +191,14 @@ def _run_pack_cli(argv: list[str]) -> None:
     parser.add_argument("--data-dir", default="", help="Folder with knowledge_base/ and skills/ (default: KB_DATA_DIR).")
     parser.add_argument("--out", default=".", help="Folder for the zip file (default: current directory).")
     parser.add_argument("--send-to", default="", help="Company server that receives change requests: http://<server>:8765")
-    parser.add_argument("--no-layouts", action="store_true", help="Leave the layout samples out (much smaller).")
+    parser.add_argument(
+        "--with-layouts", action="store_true", help="Also pack layouts_xml/, the export of all screen layouts."
+    )
+    parser.add_argument("--no-layouts", action="store_true", help=argparse.SUPPRESS)  # the default since 0.8.1
     args = parser.parse_args(argv)
     root = Path(args.data_dir).expanduser().resolve() if args.data_dir else get_default_syncer().active_dir
     try:
-        out = package.pack(root, Path(args.out).expanduser().resolve(), args.send_to, layouts=not args.no_layouts)
+        out = package.pack(root, Path(args.out).expanduser().resolve(), args.send_to, layouts=args.with_layouts and not args.no_layouts)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"error: {exc}\n")
     print(f"Package : {out} ({out.stat().st_size / 1e6:.1f} MB)")

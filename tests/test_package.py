@@ -45,7 +45,7 @@ def root(tmp_path: Path) -> Path:
 
 def test_first_install_then_newer_edition(root: Path, tmp_path: Path) -> None:
     kb = tmp_path / "kb"
-    out = package.pack(root, tmp_path / "out", send_to="http://may-chu:8765/mcp")
+    out = package.pack(root, tmp_path / "out", send_to="http://may-chu:8765/mcp", layouts=True)
     with zipfile.ZipFile(out) as zf:
         assert set(zf.namelist()) == {*FILES, package.INFO_NAME}  # nothing private goes along
     done = package.install(out, kb)
@@ -56,7 +56,7 @@ def test_first_install_then_newer_edition(root: Path, tmp_path: Path) -> None:
     put(kb, {"knowledge_base/cua_toi.md": "ghi chú riêng"})
     (root / "knowledge_base/standards/old.md").unlink()
     put(root, {"knowledge_base/standards/rules.md": "# Quy tắc\n\n## A\n\nGiá trị mới là 20.\n"})
-    done = package.install(package.pack(root, tmp_path / "out", layouts=False), kb)
+    done = package.install(package.pack(root, tmp_path / "out"), kb)  # no layouts unless asked
     assert done["removed"] == 2 and "20" in (kb / "knowledge_base/standards/rules.md").read_text(encoding="utf-8")
     assert not (kb / "knowledge_base/standards/old.md").exists() and not (kb / "layouts_xml/forms/A.xml").exists()
     assert (kb / "knowledge_base/cua_toi.md").is_file()  # the user's own file is not ours to delete

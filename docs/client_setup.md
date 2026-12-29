@@ -24,22 +24,23 @@ Mở link bằng trình duyệt. Trang hiện ra có sẵn **prompt cho AI Agent
 
 ### Prompt cho AI Agent
 
-Lưu file kho vào Downloads, rồi dán vào ứng dụng AI. Cài mới hay cập nhật đều dùng đoạn này.
+Dán vào ứng dụng AI, AI sẽ hỏi bạn để file kho ở đâu. Cài mới hay cập nhật đều dùng đoạn này.
 
 ```text
-Cài MCP team-brain-mcp cho tôi, file kho đã nằm trong Downloads:
-1. Chưa có lệnh `uvx` thì cài uv: https://docs.astral.sh/uv/getting-started/installation/
-2. Chạy: uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
-3. Cho tôi xem kết quả, rồi nhắc tôi thoát hẳn và mở lại ứng dụng AI.
+Cài MCP team-brain-mcp cho tôi:
+1. Hỏi tôi đang để file kho team-brain-kb_*.zip ở đâu và chờ tôi trả lời, đừng tự đoán thư mục.
+2. Chưa có lệnh `uvx` thì cài uv: https://docs.astral.sh/uv/getting-started/installation/
+3. Chạy, thay phần trong ngoặc kép bằng đường dẫn tôi đưa: uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<đường dẫn đầy đủ tới file zip>"
+4. Cho tôi xem kết quả, rồi nhắc tôi thoát hẳn và mở lại ứng dụng AI.
 ```
 
 ### Tự làm
 
-1. Lưu file kho vào Downloads.
-2. Mở PowerShell, chạy:
+1. Lưu file kho vào thư mục bạn muốn, không giải nén.
+2. Mở PowerShell, chạy (thay phần trong ngoặc kép bằng đường dẫn tới file):
 
    ```powershell
-   uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
+   uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<đường dẫn file zip>"
    ```
 
 3. Thoát hẳn ứng dụng AI rồi mở lại.

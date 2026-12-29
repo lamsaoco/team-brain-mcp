@@ -58,7 +58,7 @@ File kho **không kèm layout** của chương trình: khi cần, AI lấy bản
 Tin nhắn mẫu:
 
 ```text
-Gửi bạn file kho tri thức. Lưu vào Downloads rồi làm theo trang này, một lệnh là xong:
+Gửi bạn file kho tri thức. Lưu vào thư mục bạn muốn, không giải nén, rồi làm theo trang này:
 https://github.com/lamsaoco/team-brain-mcp/blob/main/docs/client_setup.md
 Tài liệu nội bộ: chỉ dùng trên máy công ty, đừng chuyển tiếp.
 ```

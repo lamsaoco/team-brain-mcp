@@ -33,13 +33,14 @@
 
 Chép đoạn phù hợp, dán vào ứng dụng AI. AI làm hết phần cài đặt.
 
-**Tôi nhận được file kho** (lưu file vào Downloads trước):
+**Tôi nhận được file kho** (AI sẽ hỏi bạn để file ở đâu):
 
 ```text
-Cài MCP team-brain-mcp cho tôi, file kho đã nằm trong Downloads:
-1. Chưa có lệnh `uvx` thì cài uv: https://docs.astral.sh/uv/getting-started/installation/
-2. Chạy: uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
-3. Cho tôi xem kết quả, rồi nhắc tôi thoát hẳn và mở lại ứng dụng AI.
+Cài MCP team-brain-mcp cho tôi:
+1. Hỏi tôi đang để file kho team-brain-kb_*.zip ở đâu và chờ tôi trả lời, đừng tự đoán thư mục.
+2. Chưa có lệnh `uvx` thì cài uv: https://docs.astral.sh/uv/getting-started/installation/
+3. Chạy, thay phần trong ngoặc kép bằng đường dẫn tôi đưa: uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<đường dẫn đầy đủ tới file zip>"
+4. Cho tôi xem kết quả, rồi nhắc tôi thoát hẳn và mở lại ứng dụng AI.
 ```
 
 **Tôi nhận được link:** mở link bằng trình duyệt, trang hiện ra có sẵn prompt với đúng địa chỉ.
@@ -61,13 +62,13 @@ Lập kho tri thức mới ở "<ĐƯỜNG DẪN, ví dụ D:/MyTeamBrain>" bằ
 | Bạn có | Cách làm |
 |---|---|
 | **Link** của công ty | Mở bằng trình duyệt rồi bấm vào ứng dụng AI của bạn. Không phải cài gì |
-| **File kho** `.zip` | Lưu vào Downloads, chạy lệnh dưới, mở lại ứng dụng AI |
+| **File kho** `.zip` | Chạy lệnh dưới với đường dẫn tới file, mở lại ứng dụng AI |
 
 ```powershell
-uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
+uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install "<đường dẫn file zip>"
 ```
 
-Máy cần có [uv](https://docs.astral.sh/uv/getting-started/installation/). Lệnh tự cài kho và tự thêm vào các ứng dụng AI trên máy. Chương trình tự cập nhật từ GitHub; chỉ khi có file kho mới mới cần chạy lại đúng lệnh này. Chi tiết và cách gỡ lỗi: [Cài đặt](docs/client_setup.md).
+Máy cần có [uv](https://docs.astral.sh/uv/getting-started/installation/). Lệnh tự cài kho và tự thêm vào các ứng dụng AI trên máy. Chương trình tự cập nhật từ GitHub; chỉ khi có file kho mới mới cần chạy lại lệnh này. Chi tiết và cách gỡ lỗi: [Cài đặt](docs/client_setup.md).
 
 ## Dùng hằng ngày
 

@@ -14,9 +14,12 @@
   <a href="#prompt-cho-ai-agent">Prompt AI</a> ·
   <a href="#cài-đặt">Cài đặt</a> ·
   <a href="#thống-kê-sử-dụng-dashboard">Dashboard</a> ·
+  <a href="#công-cụ-và-lệnh">Công cụ và lệnh</a> ·
   <a href="#tài-liệu">Tài liệu</a> ·
   <a href="#an-toàn">An toàn</a>
 </p>
+
+**team-brain-mcp** là kho tri thức chung của team dành cho ứng dụng AI. Bạn hỏi như bình thường, AI tự tra tài liệu và làm theo quy trình của team thay vì đoán. Kho là các file Markdown nằm trên máy bạn hoặc máy chủ trong mạng công ty, kèm sẵn bộ công cụ cho layout BRAVO 10R2.
 
 ## Điểm nổi bật
 
@@ -27,7 +30,8 @@
 | 🎯 **Điều phối Skill tự động** | AI tự chọn đúng quy trình của team (`get_skill` theo `when_to_use`) thay vì làm theo thói quen chung. |
 | 🚀 **Cài 1 lệnh cho 6 ứng dụng AI** | `uvx ... install` tự thêm vào **Claude Code, Antigravity, Cursor, VS Code, Claude Desktop, Codex** (dùng được cả offline). |
 | 👥 **Dùng chung LAN & Duyệt đề xuất** | Bật `--lan` chia sẻ cả phòng ban qua 1 link HTTP; ai cũng gửi được đề xuất (`propose_knowledge`), quản trị duyệt (`review_knowledge`). |
-| 📊 **Dashboard `/stats` tích hợp sẵn** | Giao diện Sáng/Tối hiện đại, 0 thư viện ngoài: xem câu hỏi trắng tay, top tài liệu nóng, skill hay dùng và tài liệu quá hạn. |
+| 📊 **[Dashboard](#thống-kê-sử-dụng-dashboard) tích hợp sẵn** | Chỉ ra phần đang tốt và phần cần điều chỉnh: tài liệu, skill, công cụ nào hay dùng hoặc bỏ không, câu hỏi nào không ra kết quả. 17 phong cách, chạy offline. |
+| 🔄 **Tự cập nhật** | Có bản mới trên GitHub là tự tải ở nền, lần sau mở ứng dụng AI là dùng được. Bản mới chạy thử không được thì giữ nguyên bản đang dùng. |
 
 ## Prompt cho AI Agent
 
@@ -95,8 +99,35 @@ Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi n
   uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp stats --data-dir "<ĐƯỜNG_DẪN_KHO>" --open
   ```
   *(Trong thư mục mã nguồn: `uv run --directory team-brain-mcp team-brain-mcp stats --open`.)*
-- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`**, 17 phong cách (**Tối giản** mặc định; theo cá tính như Trầm lặng, Nghệ thuật, Công nghệ, Năng động; theo chủ đề anime/manga và bóng đá) và chế độ **Tự động / Sáng / Tối** ngay trên trang, chạy hoàn toàn offline. Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
+- **Tùy chọn của lệnh:** `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
 - Số liệu lấy từ nhật ký trên máy chạy kho: thời điểm, công cụ, **câu tra cứu**, tài liệu đã mở. Không ghi ai hỏi, không ghi hội thoại với AI. Đặt `KB_USAGE_LOG=0` để tắt nhật ký.
+
+**Trang có gì:**
+
+| Phần | Cho biết |
+|---|---|
+| **Tổng quan** | Lượt gọi, tỷ lệ tìm xong có mở tài liệu, tỷ lệ tài liệu được dùng tới, tỷ lệ hỏi skill khớp ngay. Hai danh sách **Cần điều chỉnh** và **Đang tốt**, bấm "Xem" để tới đúng chỗ |
+| **Hoạt động** | Xu hướng 14 ngày gần nhất, khung giờ dùng trong tuần |
+| **Tài liệu** | Dùng nhiều nhất, hay hiện ra nhưng không ai mở, mức dùng theo thư mục, chưa dùng tới, quá 90 ngày chưa kiểm chứng |
+| **Skill và công cụ** | Skill dùng nhiều nhất, tỷ trọng từng công cụ, skill và công cụ chưa dùng tới |
+| **Câu hỏi** | Tìm xong không mở tài liệu nào, việc chưa khớp rõ skill nào, câu hỏi không ra kết quả |
+
+**Cách đọc:** số kèm dấu ⚠ trên menu là số điểm cần điều chỉnh của phần đó. Thẻ tỷ lệ có dấu ⚠ khi thấp hơn mức tốt: 60% với tài liệu, 80% với skill.
+
+**Trên thanh đầu trang:** chọn kỳ `7 ngày` / `30 ngày` / `Tất cả`, chọn phong cách, đổi `Tự động` / `Sáng` / `Tối`, tải số liệu dạng JSON. Trình duyệt nhớ phong cách bạn chọn.
+
+| Nhóm | Phong cách |
+|---|---|
+| **Nhẹ nhàng** | Tối giản (mặc định), Trầm lặng, Biển xanh, Thiên nhiên, Ấm áp |
+| **Cá tính** | Nghệ thuật, Thanh lịch, Công nghệ, Ngọt ngào |
+| **Sôi nổi** | Năng động, Rực rỡ |
+| **Anime, manga** | Manga, Naruto, One Piece, Tokyo Ghoul, Dragon Ball |
+| **Thể thao** | Bóng đá |
+
+<p align="center">
+  <a href="docs/assets/dashboard_looks.jpg"><img src="docs/assets/dashboard_looks.jpg" alt="Sáu phong cách của dashboard: Nghệ thuật, Công nghệ, Thiên nhiên, Naruto, Dragon Ball, Bóng đá" width="720"></a><br>
+  <sub>Nghệ thuật, Công nghệ, Thiên nhiên, Naruto, Dragon Ball, Bóng đá. Tranh là fan art tự vẽ, không phải hình chính thức; tên và nhân vật thuộc về tác giả của từng bộ truyện.</sub>
+</p>
 
 ## Tài liệu
 
@@ -126,11 +157,38 @@ Kho là một thư mục file Markdown. Sửa file là có hiệu lực sau kho�
 └── synonyms.yaml       từ viết tắt, từ đồng nghĩa của team (tùy chọn)
 ```
 
-| Nhóm công cụ | Gồm |
+## Công cụ và lệnh
+
+AI tự gọi các công cụ này, bạn không cần nhớ tên:
+
+| Công cụ | Dùng để |
 |---|---|
-| Tra cứu (6) | `get_skill`, `list_catalog`, `search_knowledge` (tìm cả code mẫu), `get_chunk`, `get_related`, `read_document` |
-| Đề xuất (2, thêm 1 cho quản trị) | `propose_knowledge`, `my_knowledge_requests`, `review_knowledge` |
-| Layout BRAVO 10R2 (4, xử lý layout vừa đọc từ DB qua MCP `postgres`) | `layout_decode`, `layout_encode`, `layout_lint`, `gen_registration_sql` |
+| `get_skill` | Chọn quy trình của team khớp với việc cần làm |
+| `search_knowledge` | Tìm trong kho, có dấu hay không dấu, tìm được cả code mẫu |
+| `get_chunk` · `read_document` | Đọc một mục · đọc cả tài liệu |
+| `get_related` | Xem các tài liệu liên quan |
+| `list_catalog` | Xem danh mục tài liệu và skill |
+| `propose_knowledge` · `my_knowledge_requests` | Gửi đề xuất bổ sung kho · xem kết quả duyệt |
+| `review_knowledge` | Duyệt đề xuất, chỉ người quản trị có |
+| `layout_decode` · `layout_encode` | Mở layout BRAVO 10R2 ra XML · đóng gói lại. Layout lấy từ DB qua MCP `postgres` |
+| `layout_lint` · `gen_registration_sql` | Kiểm lỗi layout · sinh script đăng ký chức năng |
+
+Lệnh bạn có thể tự chạy, viết sau `uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp`:
+
+| Lệnh | Dùng để |
+|---|---|
+| `install "<file zip>"` | Cài hoặc cập nhật kho từ file |
+| `init "<thư mục>"` | Lập kho mới có file mẫu |
+| `pack --data-dir "<KHO>"` | Đóng gói kho thành file zip để gửi đồng nghiệp |
+| `--lan --data-dir "<KHO>"` | Mở kho cho cả mạng công ty, in ra link |
+| `stats --data-dir "<KHO>" --open` | Mở dashboard |
+| `--version` | Xem phiên bản |
+
+Đủ tham số và biến môi trường: [Tra cứu lệnh, công cụ, cấu hình](docs/reference.md).
+
+## Tự cập nhật
+
+Từ bản 0.10.0, chương trình cài từ GitHub tự kiểm tra bản mới mỗi giờ tối đa một lần khi có mạng. Thoát hẳn rồi mở lại ứng dụng AI là dùng bản mới, dashboard từng mở trước đó cũng đổi sang giao diện mới. Đặt `KB_AUTO_UPDATE=0` để tắt. Kho tri thức không tự cập nhật theo cách này: dùng link LAN thì luôn là bản mới nhất, dùng file thì chạy lại `install` khi nhận file mới.
 
 ## An toàn
 

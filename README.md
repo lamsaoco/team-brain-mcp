@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.10.0-6366f1" alt="Version 0.10.0">
+  <img src="https://img.shields.io/badge/version-0.10.1-6366f1" alt="Version 0.10.1">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -135,7 +135,7 @@ Kho là một thư mục file Markdown. Sửa file là có hiệu lực sau kho�
 
 - GitHub chỉ có chương trình. **Kho tri thức không nằm trên GitHub**, nó ở máy của bạn.
 - Đoạn tài liệu AI đọc sẽ được gửi tới hãng AI bạn dùng: chỉ dùng tài khoản công ty cho phép.
-- Link LAN không có đăng nhập: chỉ mở trong mạng công ty hoặc VPN. Ai có link cũng xem được `/stats`, gồm cả những câu tra cứu không ra kết quả.
+- Link LAN không có đăng nhập: chỉ mở trong mạng công ty hoặc VPN. Ai có link cũng xem được `/stats`, gồm cả câu tra cứu và việc người dùng đã hỏi.
 - Người dùng chỉ đọc và đề xuất, chỉ người quản trị sửa được kho.
 
 ## Giấy phép

@@ -1187,6 +1187,7 @@ def _build_stats(days: int = 30) -> dict[str, Any]:
         days=days,
         catalog=catalog,
         pending_contrib=pending,
+        layout_tools=_should_enable_layout_tools(active_dir),
     )
 
 

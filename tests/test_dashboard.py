@@ -68,11 +68,42 @@ def test_collect_stats_aggregates_logs_and_rotated_file(tmp_path: Path) -> None:
     assert stats["pending_contrib"] == 2
     assert stats["unread_docs_count"] == 1
     assert len(stats["daily_series"]) == 14
+    assert stats["hourly"][6][10] == 2 and sum(map(sum, stats["hourly"])) == 5  # Sunday 27/12, 10h
     assert stats["hot_docs"][0]["doc_id"] == "knowledge_base/tax.md"
     assert stats["hot_docs"][0]["count"] == 3
     assert stats["hot_skills"][0]["name"] == "sql-reviewer"
     assert stats["zero_hit_queries"][0]["count"] == 1
     assert stats["stale_docs"][0]["doc_id"] == "knowledge_base/tax.md"
+
+
+def test_stats_show_what_is_not_used(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    rows = [
+        {"ts": "2026-12-28T08:00:00", "tool": "search_knowledge", "query": "mo ngay", "hits": 2, "top": ["knowledge_base/a/one.md#x"]},
+        {"ts": "2026-12-28T08:01:00", "tool": "get_chunk", "chunk_id": "knowledge_base/a/one.md#x"},
+        {"ts": "2026-12-28T09:00:00", "tool": "search_knowledge", "query": "bo qua", "hits": 2, "top": ["knowledge_base/a/two.md#x"]},
+        {"ts": "2026-12-28T09:30:00", "tool": "get_skill", "task": "viec la", "picked": ["s1", "s2"], "result": "candidates"},
+        {"ts": "2026-12-28T09:31:00", "tool": "get_skill", "task": "s1", "picked": ["s1", "s2"], "result": "loaded"},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    docs = tmp_path / "knowledge_base/a"
+    docs.mkdir(parents=True)
+    (docs / "one.md").write_text("---\ntitle: x\nlast_verified: 2020-01-01\n---\n", encoding="utf-8")
+    catalog = [{"category": "knowledge_base", "doc_id": f"knowledge_base/a/{n}.md", "title": n} for n in ("one", "two", "three")]
+    catalog += [{"category": "skills", "doc_id": f"skills/{n}.md"} for n in ("s1", "s2")]
+    s = dashboard.collect_stats(tmp_path, log, days=0, catalog=catalog, layout_tools=False)
+
+    assert [d["doc_id"] for d in s["unused_docs"]] == ["knowledge_base/a/three.md"]
+    assert s["folders"] == [{"name": "a", "used": 2, "total": 3}]
+    assert [d["doc_id"] for d in s["shown_not_opened"]] == ["knowledge_base/a/two.md"]
+    assert s["not_opened_count"] == 1 and s["not_opened"] == [{"text": "bo qua", "day": "28/12"}]
+    assert s["hot_skills"] == [{"name": "s1", "count": 1}] and s["unused_skills"] == ["s2"]  # s2 was only a candidate
+    assert (s["skill_asked"], s["skill_clear"]) == (2, 1) and s["vague_tasks"][0]["text"] == "viec la"
+    assert "read_document" in s["unused_tools"] and "layout_lint" not in s["unused_tools"]
+    # The date comes from the file: the search index does not keep it.
+    assert s["stale_docs"][0]["doc_id"] == "knowledge_base/a/one.md" and s["undated_docs_count"] == 2
+    page = dashboard.render_dashboard_html(s)
+    assert "Cần điều chỉnh" in page and "1/2 skill chưa ai dùng" in page
 
 
 def test_render_dashboard_html_escapes_xss(tmp_path: Path) -> None:

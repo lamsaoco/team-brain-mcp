@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - compatibility with mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
     TransportSecuritySettings = None  # type: ignore[assignment,misc]
 
-from team_brain_mcp import apps, contrib, layout_tools, outbox, package
+from team_brain_mcp import apps, contrib, layout_tools, outbox, package, update
 from team_brain_mcp.indexer import Indexer
 from team_brain_mcp.sync import get_default_syncer, reset_default_syncer
 
@@ -1280,6 +1280,7 @@ def main(argv: list[str] | None = None) -> None:
                 )
             mcp.run(**http_kwargs)
         else:
+            update.start()
             mcp.run(transport="stdio")
     finally:
         if stop_bg is not None:

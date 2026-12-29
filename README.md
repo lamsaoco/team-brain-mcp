@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.9.0-6366f1" alt="Version 0.9.0">
+  <img src="https://img.shields.io/badge/version-0.10.0-6366f1" alt="Version 0.10.0">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -67,7 +67,7 @@ Lập kho tri thức mới ở "<ĐƯỜNG DẪN, ví dụ D:/MyTeamBrain>" bằ
 uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp install
 ```
 
-Máy cần có [uv](https://docs.astral.sh/uv/getting-started/installation/). Lệnh tự cài kho và tự thêm vào các ứng dụng AI trên máy. Có file kho mới thì chạy lại đúng lệnh này. Chi tiết và cách gỡ lỗi: [Cài đặt](docs/client_setup.md).
+Máy cần có [uv](https://docs.astral.sh/uv/getting-started/installation/). Lệnh tự cài kho và tự thêm vào các ứng dụng AI trên máy. Chương trình tự cập nhật từ GitHub; chỉ khi có file kho mới mới cần chạy lại đúng lệnh này. Chi tiết và cách gỡ lỗi: [Cài đặt](docs/client_setup.md).
 
 ## Dùng hằng ngày
 

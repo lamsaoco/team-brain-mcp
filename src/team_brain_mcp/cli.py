@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import socket
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable
 
@@ -336,6 +337,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run team-brain-mcp server. Other commands: init (new KB folder), pack and install (KB as a zip file)."
     )
+    parser.add_argument("--version", action="version", version=metadata.version("team-brain-mcp"))
     parser.add_argument(
         "--transport",
         choices=["stdio", "streamable-http"],

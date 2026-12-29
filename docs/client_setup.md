@@ -13,6 +13,7 @@ Người quản trị gửi bạn một **link** hoặc một **file**:
 | Dùng được ở đâu | Mạng công ty hoặc VPN | Mọi nơi, kể cả ở khách hàng |
 | Cần cài gì | Không | Một lệnh |
 | Kho cập nhật | Tự động | Chạy lại lệnh với file mới |
+| Chương trình cập nhật | Người quản trị lo | Tự động từ bản 0.10.0 |
 | Claude Desktop | Không dùng được | Dùng được |
 
 ## Có link
@@ -55,6 +56,16 @@ $env:Path = "$HOME\.local\bin;$env:Path"
 ## Kiểm tra
 
 Hỏi AI: "Kho team-brain đang có những tài liệu và skill nào?" AI gọi công cụ `list_catalog` và liệt kê được là xong. Đọc tiếp: [Dùng kho hằng ngày](user_guide.md).
+
+## Cập nhật chương trình
+
+Từ bản 0.10.0, chương trình tự tải bản mới ở nền khi có mạng. Lần sau mở lại ứng dụng AI là dùng bản mới, không phải làm gì.
+
+**Đã cài bản cũ hơn:** chạy lệnh này một lần, rồi thoát hẳn và mở lại ứng dụng AI. Không cần file kho.
+
+```powershell
+uvx --refresh --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp --version
+```
 
 ## Sự cố
 

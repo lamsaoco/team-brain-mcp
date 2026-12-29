@@ -25,7 +25,8 @@ Chạy `uv run pytest -q` đến khi đạt. Tăng version ở pyproject.toml, s
 | `package.py` | `pack` và `install`: kho dưới dạng một file zip |
 | `apps.py` | Thêm vào ứng dụng AI khi `install`; trang hướng dẫn khi mở link LAN |
 | `outbox.py` | Bản cài trên máy tự gửi đề xuất về máy LAN khi có mạng |
-| `layout_tools.py` | 5 công cụ layout |
+| `update.py` | Bản cài trên máy tự lấy phiên bản mới từ GitHub |
+| `layout_tools.py` | 4 công cụ layout |
 
 ## Lập chỉ mục
 
@@ -80,6 +81,7 @@ uv sync --extra dev
 uv run pytest -q
 ```
 
-- **Sửa code thì phải tăng version** ở ba chỗ (`pyproject.toml`, `__init__.py`, `uv.lock`), nếu không máy người dùng có thể vẫn chạy bản cũ. Chỉ sửa `docs/` thì không cần.
-- Đẩy lên `main` là người dùng nhận ngay qua link `main.zip`, nên chỉ đẩy khi kiểm thử đạt.
+- **Sửa code thì phải tăng version** ở ba chỗ (`pyproject.toml`, `__init__.py`, `uv.lock`), nếu không máy người dùng vẫn chạy bản cũ: tự cập nhật chỉ nhìn số version trong `pyproject.toml`. Chỉ sửa `docs/` thì không cần.
+- Đẩy version mới lên `main` là phát hành: máy đang mở ứng dụng AI tự tải trong khoảng một giờ, dùng từ lần mở sau. Máy người dùng chạy thử `--version` trước khi thay, nên bản không cài hoặc không khởi động được sẽ bị bỏ qua; lỗi khác thì vẫn tới tay họ, vì vậy chỉ đẩy khi kiểm thử đạt.
+- Máy LAN không tự cập nhật khi đang chạy: khởi động lại để lấy bản mới.
 - Dữ liệu của team nằm trong `.gitignore`, không đưa lên GitHub.

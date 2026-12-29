@@ -41,7 +41,7 @@ Chạy thẳng không cần cài: `uvx --from <LINK> team-brain-mcp <lệnh>`. H
 
 Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô ở `/stats.json`, thêm `?days=<SỐ NGÀY>` để chọn kỳ.
 
-`uvx` hỏi GitHub mỗi lần chạy, mất mạng thì lỗi. Thêm `--offline` để dùng bản đã tải, `--refresh` để lấy bản mới nhất. Cấu hình do `install` ghi đã có `--offline`.
+`uvx` hỏi GitHub mỗi lần chạy, mất mạng thì lỗi. Thêm `--offline` để dùng bản đã tải, `--refresh` để lấy bản mới nhất. Cấu hình do `install` ghi đã có `--offline`; chương trình tự tải bản mới ở nền, mỗi giờ kiểm tra tối đa một lần. `--version` in số phiên bản.
 
 ## 2. Công cụ MCP
 
@@ -90,6 +90,7 @@ Phần lớn không cần đặt, vì tham số ở mục 1 đã đủ.
 | `KB_CONTRIB_DIR` | xem mục 4 | Nơi lưu đề xuất |
 | `KB_USER` | tài khoản máy | Tên ghi trên đề xuất |
 | `KB_USAGE_LOG` | cạnh file chỉ mục | Nhật ký tra cứu, nguồn số liệu của `stats`. `0` để tắt |
+| `KB_AUTO_UPDATE` | bật | `0` để tắt tự cập nhật chương trình |
 | `KB_SYNC_COOLDOWN` | `5` | Số giây tối thiểu giữa hai lần quét thư mục |
 | `KB_REPO_URL`, `KB_CACHE_DIR` | tắt | Lấy kho từ một Git riêng thay cho `--data-dir`, và nơi lưu bản sao |
 

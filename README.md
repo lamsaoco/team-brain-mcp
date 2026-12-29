@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.10.1-6366f1" alt="Version 0.10.1">
+  <img src="https://img.shields.io/badge/version-0.11.0-6366f1" alt="Version 0.11.0">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -94,7 +94,7 @@ Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi n
   uvx --from https://github.com/lamsaoco/team-brain-mcp/archive/refs/heads/main.zip team-brain-mcp stats --data-dir "<ĐƯỜNG_DẪN_KHO>" --open
   ```
   *(Trong thư mục mã nguồn: `uv run --directory team-brain-mcp team-brain-mcp stats --open`.)*
-- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`** và đổi giao diện **Sáng / Tối** ngay trên trang, chạy hoàn toàn offline. Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
+- Hỗ trợ chuyển kỳ **`7 ngày` / `30 ngày` / `Tất cả`**, nút **`Tải JSON`**, 17 phong cách (**Tối giản** mặc định; theo cá tính như Trầm lặng, Nghệ thuật, Công nghệ, Năng động; theo chủ đề anime/manga và bóng đá) và chế độ **Tự động / Sáng / Tối** ngay trên trang, chạy hoàn toàn offline. Tùy chọn CLI: `--days <số ngày>` (`0` = tất cả), `--json`, `--open`.
 - Số liệu lấy từ nhật ký trên máy chạy kho: thời điểm, công cụ, **câu tra cứu**, tài liệu đã mở. Không ghi ai hỏi, không ghi hội thoại với AI. Đặt `KB_USAGE_LOG=0` để tắt nhật ký.
 
 ## Tài liệu

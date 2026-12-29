@@ -1195,6 +1195,22 @@ def _run_stats_cli(argv: list[str]) -> None:
     _cli_run_stats(argv, build_stats=_build_stats)
 
 
+def _refresh_dashboard_file(data_dir: Path) -> None:
+    """The page of an earlier `stats --open` stays on disk: redo it, so that it never shows an old version."""
+    from team_brain_mcp import dashboard
+
+    if not dashboard.file_path(data_dir).is_file():
+        return
+
+    def worker() -> None:
+        try:
+            dashboard.write_file(data_dir, _build_stats)
+        except Exception as exc:  # a page nobody asked for now must not disturb the server
+            print(f"[team-brain-mcp] Dashboard file not refreshed: {exc}", file=sys.stderr)
+
+    threading.Thread(target=worker, name="team-brain-dashboard", daemon=True).start()
+
+
 def _rebuild_and_count() -> list[str]:
     global _indexer
     _ensure_fresh_index(force=True)
@@ -1255,6 +1271,7 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     stop_bg = _start_background_sync(args.sync_interval)
+    _refresh_dashboard_file(active_dir)
 
     try:
         if args.transport == "streamable-http":

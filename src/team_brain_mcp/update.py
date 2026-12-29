@@ -88,7 +88,8 @@ def _due() -> bool:
     """Several AI apps start their own server: one check an hour is enough for the whole computer."""
     stamp = _stamp()
     try:
-        if 0 <= time.time() - stamp.stat().st_mtime < CHECK_SECONDS:
+        # abs: on Windows a file just touched can be some milliseconds ahead of time.time()
+        if abs(time.time() - stamp.stat().st_mtime) < CHECK_SECONDS:
             return False
     except OSError:
         pass

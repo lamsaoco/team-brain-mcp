@@ -205,7 +205,8 @@ class SetupPage:
                     windows = {d: (stats if d == days else self.stats_provider(d)) for d in (7, 30, 0)}
                     windows.setdefault(days, stats)
                     await HTMLResponse(
-                        dashboard.render_dashboard_html(stats, headers.get("host", ""), all_windows=windows)
+                        dashboard.render_dashboard_html(stats, headers.get("host", ""), all_windows=windows),
+                        headers={"Cache-Control": "no-store"},  # a browser must not keep the page of an older version
                     )(scope, receive, send)
                 return
             if path in ("", "/mcp"):

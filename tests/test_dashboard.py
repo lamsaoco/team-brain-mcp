@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -104,6 +106,10 @@ def test_stats_show_what_is_not_used(tmp_path: Path) -> None:
     assert s["stale_docs"][0]["doc_id"] == "knowledge_base/a/one.md" and s["undated_docs_count"] == 2
     page = dashboard.render_dashboard_html(s)
     assert "Cần điều chỉnh" in page and "1/2 skill chưa ai dùng" in page
+    # Every link of the side menu, the number cards and the findings leads to a section of the page.
+    assert set(re.findall(r'href="#(\w+)"', page)) == {key for key, _, _ in dashboard._NAV}
+    assert all(f'<div class="part" id="{key}">' in page for key, _, _ in dashboard._NAV)
+    assert "Không có câu hỏi trắng tay" in page  # an empty panel shrinks to one line
 
 
 def test_render_dashboard_html_escapes_xss(tmp_path: Path) -> None:
@@ -136,6 +142,7 @@ def test_http_stats_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     r_html = client.get("/stats?days=7")
     assert r_html.status_code == 200
     assert "text/html" in r_html.headers["content-type"]
+    assert r_html.headers["cache-control"] == "no-store"
     assert "Xu hướng lượt gọi 14 ngày gần nhất" in r_html.text
 
     r_json = client.get("/stats.json?days=7")
@@ -152,3 +159,26 @@ def test_cli_stats_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys:
     out = json.loads(capsys.readouterr().out)
     assert out["total_calls"] == 5
     assert out["zero_hit_count"] == 1
+
+
+def test_page_left_on_disk_follows_the_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log_path = _write_sample_logs(tmp_path)
+    monkeypatch.setattr(server, "_build_stats", lambda days=30: dashboard.collect_stats(tmp_path, log_path, days=days))
+
+    def start_server() -> None:
+        server._refresh_dashboard_file(tmp_path)
+        for thread in threading.enumerate():
+            if thread.name == "team-brain-dashboard":
+                thread.join(20)
+
+    page = dashboard.file_path(tmp_path)
+    start_server()
+    assert not page.exists()  # nobody has opened the dashboard on this machine
+    page.write_text("old page", encoding="utf-8")
+    start_server()
+    text = page.read_text(encoding="utf-8")
+    assert 'data-style="calm"' in text and all(f'value="{look}"' in text for look in dashboard._LOOKS)
+    assert sorted(k for _, keys in dashboard._LOOK_GROUPS for k in keys) == sorted(dashboard._LOOKS)
+    assert set(dashboard._LOOKS) - {"calm"} == set(dashboard._SCENES) == set(dashboard._CARDS)
+    assert set(dashboard.look_art.ART) <= set(dashboard._LOOKS)
+    assert [p.name for p in page.parent.glob("*.tmp")] == []

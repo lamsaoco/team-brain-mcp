@@ -304,11 +304,7 @@ def _run_stats_cli(
         import webbrowser
         from team_brain_mcp import dashboard
 
-        windows = {d: (stats if d == args.days else _get_stats(d)) for d in (7, 30, 0)}
-        windows.setdefault(args.days, stats)
-        out = Path(stats["data_dir"]) / ".cache" / "dashboard.html"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(dashboard.render_dashboard_html(stats, host="", all_windows=windows), encoding="utf-8")
+        out = dashboard.write_file(Path(stats["data_dir"]), _get_stats, args.days)
         webbrowser.open(out.as_uri())
         print(f"Đã mở Dashboard tại: {out}")
         return

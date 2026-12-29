@@ -404,7 +404,7 @@ _LOOKS = {
             + _glow("rgba(234,88,12,.42)", "rgba(225,29,72,.30)", "rgba(37,99,235,.28)", "rgba(202,138,4,.22)"),
         ),
     ),
-    # Named after the series they pay tribute to; the drawings are our own (see look_art), no character or logo.
+    # Named after the series they pay tribute to; the fan art is drawn in look_art, nothing is copied.
     "manga": (
         "Manga",
         _quiet(False, "#e4e4e2", "#ffffff", "#111111", "#474747", "#c1121f", "#33415c", "#b5400b", _BOLD),
@@ -621,7 +621,7 @@ def _style_vars(look: str) -> str:
         f"--scene-ink:color-mix(in srgb, var(--{hue}-1) {strength}%, transparent);"
         + ("" if fit == _WIDE else "--scene-h:100vh;")
         + "".join(f"--k{n}:{colour};" for n, colour in enumerate(cards, 1))
-        + (f"--art:{url(look_art.BOX, look_art.ART[look])};" if look in look_art.ART else "")
+        + (f"--art:{url(look_art.BOX, look_art.ART[look])};--poster:{url(look_art.POSTER_BOX, look_art.POSTERS[look])};" if look in look_art.ART else "")
         + f"--tab:linear-gradient(120deg,{cards[0]},{cards[1]});--tab-text:#fff;"
     )
 
@@ -638,10 +638,10 @@ def _theme_css() -> str:
         ]
     drawn = ", ".join(f'[data-style="{look}"]' for look in look_art.ART)
     rules += [
-        # the drawing stands for the logo, and fills the room under the side menu
+        # the emblem stands for the logo, the poster fills the room under the side menu
         f"  :is({drawn}) .brand .tile {{ width: 48px; height: 48px; border-radius: 0; background: var(--art) center / contain no-repeat; box-shadow: none; }}",
         f"  :is({drawn}) .brand .tile .ico {{ display: none; }}",
-        f'  @media (min-width: 961px) and (min-height: 600px) {{ :is({drawn}) nav::after {{ content: ""; height: 216px; margin: 12px 0 4px; background: var(--art) center / contain no-repeat; }} }}',
+        f'  @media (min-width: 961px) and (min-height: 610px) {{ :is({drawn}) nav::after {{ content: ""; aspect-ratio: 2 / 3; margin-top: 10px; background: var(--poster) center / contain no-repeat; }} }}',
     ]
     return "\n".join(rules)
 
@@ -1053,7 +1053,7 @@ def _render_sections(s: dict[str, Any]) -> dict[str, str]:
     return {
         "nav-box": "".join(
             f'<a href="#{key}">{_icon(icon)}<span>{title}</span>'
-            + (f'<em title="Số điểm cần điều chỉnh">{n}</em>' if (n := len(bad) if key == "overview" else counts[key]) else "")
+            + (f'<em data-tip="{n} điểm cần điều chỉnh{"" if key == "overview" else " ở phần này"}">{_icon("alert")}{n}</em>' if (n := len(bad) if key == "overview" else counts[key]) else "")
             + "</a>"
             for key, icon, title in _NAV
         ),
@@ -1253,6 +1253,7 @@ _CSS = """
   nav { scrollbar-width: none; }
   nav a[aria-current] .ico { color: var(--violet-1); }
   nav em { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 99px; text-align: center; font: 700 12px/20px inherit; font-style: normal; font-size: 12px; line-height: 20px; color: var(--text); background: color-mix(in srgb, var(--amber-1) 30%, transparent); }
+  nav em .ico { width: 12px; height: 12px; margin-right: 3px; vertical-align: -1px; color: inherit; }
 
   main { container-type: inline-size; min-width: 0; }
   .part { scroll-margin-top: 85px; }
@@ -1527,12 +1528,23 @@ _CSS = """
   /* Glass over moving lights. */
   [data-style="vivid"] .card { border-radius: 18px; -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3); }
 
-  @media print { body::before, body::after { display: none; } }
+  @property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+  @media print { body::before, body::after { display: none; } .card * { animation: none !important; } }
 
   @media (prefers-reduced-motion: no-preference) {
     html { scroll-behavior: smooth; }
     [data-style="vivid"] body::before { animation: drift 24s ease-in-out infinite alternate; }
-    .bar i { animation: grow .5s ease-out; transform-origin: left; }
+    /* Played when a panel comes into view, again after a reload or a change of period. */
+    .ring { animation: fill 1.1s cubic-bezier(.2,.7,.2,1) backwards; }
+    .bar i { animation: grow .8s cubic-bezier(.2,.7,.2,1) backwards; transform-origin: left; }
+    .arc { animation: sweep 1s ease-out backwards; }
+    .line, .area { animation: draw 1.1s ease-out backwards; }
+    .cell { animation: appear .7s ease-out backwards; }
+    .live .card:not(.seen) :is(.ring, .bar i, .arc, .line, .area, .cell) { animation-play-state: paused; }
+    @keyframes fill { from { --p: 0; } }
+    @keyframes sweep { from { stroke-dasharray: 0 440; } }
+    @keyframes draw { from { clip-path: inset(-20px 100% -20px 0); } to { clip-path: inset(-20px -20px -20px 0); } }
+    @keyframes appear { from { opacity: 0; } }
     @keyframes drift { from { transform: translate(-3%, -2%); } to { transform: translate(3%, 3%) scale(1.08); } }
     @keyframes grow { from { transform: scaleX(0); } }
   }
@@ -1554,6 +1566,7 @@ _JS = """
     tabs.forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.days === days); });
     Object.keys(data[days].html).forEach(function (id) { $(id).innerHTML = data[days].html[id]; });
     mark();
+    play();
   }
   tabs.forEach(function (b) {
     b.addEventListener("click", function () {
@@ -1562,6 +1575,33 @@ _JS = """
       if (web && history.replaceState) history.replaceState(null, "", "/stats?days=" + current + location.hash);
     });
   });
+
+  // Rings fill, bars grow and numbers count up when their panel comes into view.
+  var seen = window.IntersectionObserver && matchMedia("(prefers-reduced-motion: no-preference)").matches && new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      seen.unobserve(e.target);
+      e.target.classList.add("seen");
+      e.target.querySelectorAll(".kpi strong, .total").forEach(count);
+    });
+  }, { threshold: 0.15 });
+  function count(el) {
+    var text = el.textContent, m = /^([\\d.]+)(%?)$/.exec(text), start = performance.now();
+    if (!m) return;
+    var end = +m[1].replace(/\\./g, "");
+    (function step(now) {
+      var t = Math.min(1, Math.max(0, now - start) / 1000);
+      el.textContent = t < 1 ? Math.round(end * (1 - Math.pow(1 - t, 3))).toLocaleString("vi-VN") + m[2] : text;
+      if (t < 1) requestAnimationFrame(step);
+    })(start);
+    setTimeout(function () { el.textContent = text; }, 1200);  // also right when the tab is in the background
+  }
+  function play() {
+    if (!seen) return;
+    seen.disconnect();
+    root.classList.add("live");
+    document.querySelectorAll(".card").forEach(function (c) { seen.observe(c); });
+  }
 
   // Side menu: mark the section in view. The last one counts once the end of the page is reached.
   var parts = document.querySelectorAll(".part");
@@ -1615,7 +1655,7 @@ _JS = """
     fetch(location.href).then(function (r) { if (r.ok) location.reload(); }).catch(function () {});
   });
   var last = recall("sessionStorage", "tb-days");
-  if (!web && last && last !== current) show(last); else mark();
+  if (!web && last && last !== current) show(last); else { mark(); play(); }
 })();
 """
 

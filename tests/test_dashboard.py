@@ -180,5 +180,5 @@ def test_page_left_on_disk_follows_the_version(tmp_path: Path, monkeypatch: pyte
     assert 'data-style="calm"' in text and all(f'value="{look}"' in text for look in dashboard._LOOKS)
     assert sorted(k for _, keys in dashboard._LOOK_GROUPS for k in keys) == sorted(dashboard._LOOKS)
     assert set(dashboard._LOOKS) - {"calm"} == set(dashboard._SCENES) == set(dashboard._CARDS)
-    assert set(dashboard.look_art.ART) <= set(dashboard._LOOKS)
+    assert set(dashboard.look_art.ART) == set(dashboard.look_art.POSTERS) <= set(dashboard._LOOKS)
     assert [p.name for p in page.parent.glob("*.tmp")] == []

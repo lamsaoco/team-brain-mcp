@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 STALE_AFTER_DAYS = 90
 OPEN_WITHIN = timedelta(minutes=10)  # a search counts as followed up when a document is opened this soon
+SWITCHED_WITHIN = timedelta(minutes=3)  # another skill called by name this soon: the one picked was wrong
 _OPEN_TOOLS = {"get_chunk", "read_document", "get_related"}
 
 
@@ -79,6 +80,28 @@ def _verified_date(data_dir: Path, item: dict[str, Any]) -> date | None:
     return _parse_date(found.group(1)) if found else None
 
 
+def _doc_resolver(catalog: list[dict[str, Any]]) -> Callable[[Any], str]:
+    """Full doc_id for what the log holds: agents also open documents by file name, with or without .md."""
+    by_stem: dict[str, set[str]] = {}
+    for item in catalog:
+        doc_id = str(item.get("doc_id"))
+        by_stem.setdefault(Path(doc_id).stem, set()).add(doc_id)
+
+    def resolve(raw: Any) -> str:
+        text = str(raw or "").strip().split("#", 1)[0]
+        if not text or text.startswith(("knowledge_base/", "skills/")):
+            return text
+        found = by_stem.get(text.rsplit("/", 1)[-1].removesuffix(".md"), set())
+        return next(iter(found)) if len(found) == 1 else text
+
+    return resolve
+
+
+def _by_name(entry: dict[str, Any], names: list[str]) -> bool:
+    """The agent asked for the skill by its name, so nothing had to be picked."""
+    return bool(names) and names[0].lower() in str(entry.get("task") or "").lower()
+
+
 def _latest_first(rows: list[tuple[datetime | None, str]], limit: int = 15) -> list[dict[str, str]]:
     """Distinct texts, the most recent first."""
     seen: dict[str, str] = {}
@@ -129,8 +152,21 @@ def collect_stats(
     opened: set[str] = set()
     open_times = sorted(dt for dt, e in filtered if dt is not None and e.get("tool") in _OPEN_TOOLS)
     not_opened: list[tuple[datetime | None, str]] = []
-    skill_asked = skill_clear = 0
+    skill_asked = skill_clear = skill_named = 0
     vague_tasks: list[tuple[datetime | None, str]] = []
+    skill_picks: list[dict[str, Any]] = []
+    resolve = _doc_resolver(catalog or [])
+    top_since = min((dt for dt, e in parsed if dt is not None and e.get("top")), default=None)
+
+    def picked_names(entry: dict[str, Any]) -> list[str]:
+        picked = entry.get("picked")
+        return [str(n).strip() for n in (picked if isinstance(picked, list) else [picked or ""]) if str(n).strip()]
+
+    named_calls = [
+        (dt, names[0])
+        for dt, e in filtered
+        if dt is not None and e.get("tool") == "get_skill" and _by_name(e, names := picked_names(e))
+    ]
 
     for dt, entry in filtered:
         tool = str(entry.get("tool") or "").strip()
@@ -156,39 +192,40 @@ def collect_stats(
             top = entry.get("top")
             if isinstance(top, list):
                 for item in top:
-                    item_s = str(item).strip().split("#", 1)[0]
+                    item_s = resolve(item)
                     if item_s.startswith("knowledge_base/"):
                         doc_counts[item_s] += 1
                         shown_counts[item_s] += 1
 
-        doc_id = str(entry.get("doc_id") or "").strip()
-        if doc_id:
+        for raw in (entry.get("doc_id"), entry.get("chunk_id")):
+            doc_id = resolve(raw)
             if doc_id.startswith("knowledge_base/"):
                 doc_counts[doc_id] += 1
                 opened.add(doc_id)
             elif doc_id.startswith("skills/"):
                 skill_counts[Path(doc_id).stem] += 1
 
-        chunk_id = str(entry.get("chunk_id") or "").strip()
-        if chunk_id:
-            base_doc = chunk_id.split("#", 1)[0]
-            if base_doc.startswith("knowledge_base/"):
-                doc_counts[base_doc] += 1
-                opened.add(base_doc)
-            elif base_doc.startswith("skills/"):
-                skill_counts[Path(base_doc).stem] += 1
-
         if tool == "get_skill":
-            picked = entry.get("picked")
-            names = [str(n).strip() for n in (picked if isinstance(picked, list) else [picked or ""]) if str(n).strip()]
+            names = picked_names(entry)
             result = entry.get("result")  # missing in logs of older versions
-            if result:
+            task = str(entry.get("task") or "").strip()
+            by_name = _by_name(entry, names)
+            instead = ""
+            if result and by_name:
+                skill_named += 1
+            elif result:
                 skill_asked += 1
-                skill_clear += result == "loaded"
-            if result in (None, "loaded"):
+                if result == "loaded" and names:
+                    instead = next(
+                        (n for at, n in named_calls if dt is not None and n != names[0] and timedelta(0) <= at - dt <= SWITCHED_WITHIN),
+                        "",
+                    )
+                    skill_clear += not instead
+                    skill_picks.append({"text": task, "skill": names[0], "instead": instead, "day": dt.strftime("%d/%m") if dt else ""})
+                else:
+                    vague_tasks.append((dt, task))
+            if (result in (None, "loaded")) and not instead:
                 skill_counts.update(names[:1])  # the rest were only candidates
-            else:
-                vague_tasks.append((dt, str(entry.get("task") or "").strip()))
 
     total_calls = sum(tool_counts.values())
     tools = [
@@ -258,6 +295,11 @@ def collect_stats(
         "prev_calls": prev_calls,
         "unread_docs_count": len(unused_docs),
         "unused_docs": unused_docs,
+        "opened_docs_count": sum(1 for i in kb_items if str(i.get("doc_id")) in opened),
+        # Results of a search are in the log only from this day on; "" when that covers the whole period.
+        "shown_since": top_since.strftime("%d/%m/%Y")
+        if top_since and any(dt is not None and dt.date() < top_since.date() for dt, _ in filtered)
+        else "",
         "folders": [
             {"name": n, "used": u, "total": t}
             for n, (u, t) in sorted(folders.items(), key=lambda kv: (kv[1][0] / kv[1][1], kv[0]))
@@ -276,6 +318,9 @@ def collect_stats(
         "not_opened": _latest_first(not_opened),
         "skill_asked": skill_asked,
         "skill_clear": skill_clear,
+        "skill_named": skill_named,
+        "skill_switched": sum(1 for p in skill_picks if p["instead"]),
+        "skill_picks": skill_picks[::-1][:15],
         "vague_tasks": _latest_first(vague_tasks),
         "undated_docs_count": undated,
         "stale_docs_count": len(stale_docs),
@@ -946,12 +991,10 @@ def _review(s: dict[str, Any]) -> tuple[list[tuple[str, str, str]], list[tuple[s
             good.append((f"{_pct(rate)} lượt tìm dẫn tới mở tài liệu", "Kết quả tìm kiếm có ích", "questions"))
     if missed := num("zero_hit_count"):
         bad.append((f"{missed} lượt tìm không ra kết quả", "Thêm từ đồng nghĩa vào synonyms.yaml hoặc viết tài liệu còn thiếu", "questions"))
-    elif num("search_total"):
-        good.append(("Lượt tìm nào cũng có kết quả", "Có kết quả chưa chắc là đúng, xem thêm tỷ lệ mở tài liệu", "questions"))
     total, idle = num("catalog_kb_count"), num("unread_docs_count")
     if (rate := rates["docs"]) is not None:
         if rate < _GOOD["docs"]:
-            bad.append((f"{idle}/{total} tài liệu chưa dùng tới", "Xem lại từ khóa, tiêu đề; nội dung không ai cần thì gộp hoặc bỏ", "docs"))
+            bad.append((f"{idle}/{total} tài liệu chưa dùng tới", "Mảng chưa có việc thì để yên; mảng đang làm mà không ai dùng thì xem lại từ khóa, tiêu đề", "docs"))
         else:
             good.append((f"{_pct(rate)} tài liệu được dùng tới", f"{total - idle}/{total} tài liệu", "docs"))
         if stale := num("stale_docs_count"):
@@ -961,11 +1004,13 @@ def _review(s: dict[str, Any]) -> tuple[list[tuple[str, str, str]], list[tuple[s
         if not stale and not undated:
             good.append((f"Cả {total} tài liệu đã kiểm chứng trong {STALE_AFTER_DAYS} ngày", "", "docs"))
     if (rate := rates["skills"]) is not None:
-        asked = f'{num("skill_clear")}/{num("skill_asked")} lượt'
+        asked = f'{num("skill_clear")}/{num("skill_asked")} lượt. Chọn được chưa chắc là đúng, xem lại danh sách'
         if rate < _GOOD["skills"]:
-            bad.append((f"{_pct(1 - rate)} lượt hỏi skill không khớp rõ", "Bổ sung when_to_use, keywords của skill, hoặc viết skill mới", "questions"))
+            bad.append((f"{_pct(1 - rate)} lượt mô tả việc chưa ra đúng skill", "Bổ sung when_to_use, keywords của skill, hoặc viết skill mới", "questions"))
         else:
-            good.append((f"{_pct(rate)} lượt hỏi skill chọn được ngay", asked, "questions"))
+            good.append((f"{_pct(rate)} lượt mô tả việc ra ngay một skill", asked, "questions"))
+    if switched := num("skill_switched"):
+        bad.append((f"{switched} lượt nạp skill xong phải đổi skill khác", "Skill nạp đầu tiên có thể bị chọn nhầm: sửa when_to_use, keywords", "questions"))
     if unused := s.get("unused_skills"):
         bad.append((f'{len(unused)}/{num("catalog_skills_count")} skill chưa ai dùng', "Sửa when_to_use cho sát lời người dùng, hoặc gộp, bỏ bớt", "skills"))
     elif num("catalog_skills_count"):
@@ -1015,9 +1060,9 @@ def _render_kpis(s: dict[str, Any]) -> str:
     return (
         '<div class="kpis">'
         + card("violet", "activity", "Lượt gọi", _n(calls), pace, _icon("pulse"))
-        + rate_card("opened", "questions", "Tìm xong có mở tài liệu", f'{_n(num("search_total"))} lượt tìm · {num("zero_hit_count")} trắng tay')
-        + rate_card("docs", "docs", "Tài liệu được dùng tới", f"{docs - idle}/{docs} tài liệu")
-        + rate_card("skills", "questions", "Hỏi skill khớp ngay", f'{num("skill_clear")}/{num("skill_asked")} lượt · kho có {num("catalog_skills_count")} skill')
+        + rate_card("opened", "questions", "Tìm xong có mở tài liệu", f'{_n(num("search_total"))} lượt tìm')
+        + rate_card("docs", "docs", "Tài liệu được dùng tới", f'{docs - idle}/{docs} tài liệu · {num("opened_docs_count")} đã mở, còn lại chỉ hiện ra')
+        + rate_card("skills", "questions", "Mô tả việc, ra ngay skill", f'{num("skill_clear")}/{num("skill_asked")} lượt · không tính {num("skill_named")} lượt gọi đúng tên')
         + "</div>"
     )
 
@@ -1082,7 +1127,8 @@ def _render_sections(s: dict[str, Any]) -> dict[str, str]:
                  _render_bars(s.get("shown_not_opened") or [], "doc_id", "title"), "Tài liệu nào hiện ra cũng có người mở"),
                 ("violet", "layers", "Mức dùng theo thư mục", "Số tài liệu đã dùng trên tổng số, ít nhất ở trên.",
                  _render_folders(s.get("folders") or []), "Kho chưa có tài liệu"),
-                ("amber", "sleep", "Chưa dùng tới", "Chưa ai mở, cũng chưa lọt vào 3 kết quả đầu của lượt tìm nào.",
+                ("amber", "sleep", "Chưa dùng tới", "Chưa ai mở, cũng chưa lọt vào 3 kết quả đầu của lượt tìm nào."
+                 + (f' Kết quả tìm chỉ được ghi từ {html.escape(str(s["shown_since"]))}, trước đó chỉ tính tài liệu được mở.' if s.get("shown_since") else ""),
                  _render_list([(str(d["title"] or _short(d["doc_id"])), _short(d["doc_id"]), str(d["doc_id"]).split("/")[-2]) for d in s.get("unused_docs") or []]),
                  "Tài liệu nào cũng đã được dùng tới"),
                 ("amber", "calendar", f"Quá {STALE_AFTER_DAYS} ngày chưa kiểm chứng", "",
@@ -1106,7 +1152,9 @@ def _render_sections(s: dict[str, Any]) -> dict[str, str]:
                  _render_list([(q["text"], q["text"], q["day"]) for q in s.get("not_opened") or []]), "Lượt tìm nào cũng dẫn tới mở tài liệu"),
                 ("violet", "target", "Việc chưa khớp rõ skill nào", "Gợi ý cho skill nên viết thêm, hoặc nên sửa when_to_use.",
                  _render_list([(t["text"], t["text"], t["day"]) for t in s.get("vague_tasks") or []]), "Việc nào cũng khớp rõ một skill"),
-                ("amber", "miss", "Câu hỏi trắng tay", "Tìm mà không ra kết quả nào.",
+                ("green", "bolt", "Skill đã chọn cho từng việc", "Đọc lướt xem có chọn nhầm không: máy không tự biết skill nào đúng.",
+                 _render_list([(p["text"], f'{p["day"]} · {p["text"]}', p["skill"] + (f', đổi sang {p["instead"]}' if p["instead"] else "")) for p in s.get("skill_picks") or []]), "Chưa có việc nào được tự chọn skill"),
+                ("amber", "miss", "Câu hỏi trắng tay", "Tìm mà không ra kết quả nào. Ít khi xảy ra: kết quả lạc đề không nằm ở đây.",
                  _render_list([(str(z["query"]), str(z["query"]), f'{z["count"]} lần') for z in s.get("zero_hit_queries") or []]), "Không có câu hỏi trắng tay"),
             ]
         ),

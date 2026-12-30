@@ -100,7 +100,7 @@ def test_stats_show_what_is_not_used(tmp_path: Path) -> None:
     assert [d["doc_id"] for d in s["shown_not_opened"]] == ["knowledge_base/a/two.md"]
     assert s["not_opened_count"] == 1 and s["not_opened"] == [{"text": "bo qua", "day": "28/12"}]
     assert s["hot_skills"] == [{"name": "s1", "count": 1}] and s["unused_skills"] == ["s2"]  # s2 was only a candidate
-    assert (s["skill_asked"], s["skill_clear"]) == (2, 1) and s["vague_tasks"][0]["text"] == "viec la"
+    assert (s["skill_asked"], s["skill_clear"], s["skill_named"]) == (1, 0, 1) and s["vague_tasks"][0]["text"] == "viec la"
     assert "read_document" in s["unused_tools"] and "layout_lint" not in s["unused_tools"]
     # The date comes from the file: the search index does not keep it.
     assert s["stale_docs"][0]["doc_id"] == "knowledge_base/a/one.md" and s["undated_docs_count"] == 2
@@ -110,6 +110,34 @@ def test_stats_show_what_is_not_used(tmp_path: Path) -> None:
     assert set(re.findall(r'href="#(\w+)"', page)) == {key for key, _, _ in dashboard._NAV}
     assert all(f'<div class="part" id="{key}">' in page for key, _, _ in dashboard._NAV)
     assert "Không có câu hỏi trắng tay" in page  # an empty panel shrinks to one line
+
+
+def test_stats_do_not_look_better_than_they_are(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    rows = [
+        {"ts": "2026-12-20T08:00:00", "tool": "search_knowledge", "query": "cu", "hits": 2},  # before results were logged
+        {"ts": "2026-12-28T08:00:00", "tool": "search_knowledge", "query": "a", "hits": 2, "top": ["knowledge_base/a/one.md#x"]},
+        {"ts": "2026-12-28T08:01:00", "tool": "read_document", "doc_id": "two"},
+        {"ts": "2026-12-28T08:02:00", "tool": "read_document", "doc_id": "two.md"},
+        {"ts": "2026-12-28T09:00:00", "tool": "get_skill", "task": "debug duyet", "picked": ["s1", "s2"], "result": "loaded"},
+        {"ts": "2026-12-28T09:01:00", "tool": "get_skill", "task": "s2", "picked": ["s2"], "result": "loaded"},
+        {"ts": "2026-12-28T10:00:00", "tool": "get_skill", "task": "viet ham", "picked": ["s2"], "result": "loaded"},
+        {"ts": "2026-12-28T10:30:00", "tool": "get_skill", "task": "s1", "picked": ["s1"], "result": "loaded"},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    catalog = [{"category": "knowledge_base", "doc_id": f"knowledge_base/a/{n}.md", "title": n} for n in ("one", "two", "three")]
+    catalog += [{"category": "skills", "doc_id": f"skills/{n}.md"} for n in ("s1", "s2")]
+    s = dashboard.collect_stats(tmp_path, log, days=0, catalog=catalog)
+
+    # Opened by file name: still the same document. Shown in results is not the same as opened.
+    assert s["hot_docs"][0] == {"doc_id": "knowledge_base/a/two.md", "title": "two", "count": 2}
+    assert s["opened_docs_count"] == 1 and s["unread_docs_count"] == 1 and s["shown_since"] == "28/12/2026"
+    # Calls by name prove nothing about picking; a skill swapped for another right away was a wrong pick.
+    assert (s["skill_asked"], s["skill_clear"], s["skill_named"], s["skill_switched"]) == (2, 1, 2, 1)
+    assert [(p["skill"], p["instead"]) for p in s["skill_picks"]] == [("s2", ""), ("s1", "s2")]
+    assert {h["name"]: h["count"] for h in s["hot_skills"]} == {"s2": 2, "s1": 1}
+    page = dashboard.render_dashboard_html(s)
+    assert "đổi sang s2" in page and "Lượt tìm nào cũng có kết quả" not in page and "chỉ được ghi từ 28/12/2026" in page
 
 
 def test_render_dashboard_html_escapes_xss(tmp_path: Path) -> None:

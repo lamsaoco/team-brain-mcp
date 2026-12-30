@@ -312,8 +312,9 @@ def _run_stats_cli(
     label = f"{args.days} ngày gần nhất" if args.days > 0 else "toàn bộ thời gian"
     print(f"=== Team Brain MCP — Thống kê ({label}) ===")
     print(f"Tổng lượt gọi tool : {stats['total_calls']} ({stats['unique_days']} ngày có hoạt động)")
-    print(f"Search hit rate    : {stats['hit_rate_pct']}% ({stats['search_total']} tìm, {stats['zero_hit_count']} trắng tay)")
-    print(f"Kho tri thức       : {stats['catalog_kb_count']} tài liệu, {stats['catalog_skills_count']} skills ({stats['unread_docs_count']} chưa mở)")
+    followed = stats["search_total"] - stats["not_opened_count"]
+    print(f"Tìm có mở tài liệu : {followed}/{stats['search_total']} lượt ({stats['zero_hit_count']} trắng tay)")
+    print(f"Kho tri thức       : {stats['catalog_kb_count']} tài liệu, {stats['catalog_skills_count']} skills ({stats['unread_docs_count']} chưa dùng tới)")
     print(f"Cần bảo trì        : {stats['pending_contrib']} đề xuất chờ duyệt, {len(stats['stale_docs'])} quá hạn >90 ngày")
     if stats["tools"]:
         print("\nTop Tools:")

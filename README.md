@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml"><img src="https://github.com/lamsaoco/team-brain-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.11.2-6366f1" alt="Version 0.11.2">
+  <img src="https://img.shields.io/badge/version-0.11.3-6366f1" alt="Version 0.11.3">
   <img src="https://img.shields.io/badge/python-3.10%2B-06b6d4" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/transport-stdio%20%7C%20LAN%20HTTP-059669" alt="stdio and LAN HTTP">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT License"></a>
@@ -26,7 +26,7 @@
 | | |
 |---|---|
 | ⚡ **Tìm kiếm tiếng Việt siêu tốc** | Chỉ mục **SQLite FTS5 WAL** + bỏ dấu + từ đồng nghĩa (`synonyms.yaml`), không cần Vector DB hay API key. |
-| 🕸️ **GraphRAG nhẹ & Tiết kiệm token** | Cắt nhỏ theo heading (`get_chunk`), duyệt liên kết 2 chiều `[[wikilink]]` (`get_related`), tách riêng tủ code mẫu. |
+| 🕸️ **GraphRAG nhẹ & Tiết kiệm token** | Cắt nhỏ theo heading (`get_chunk`), kèm sẵn tài liệu liên quan (`see_also`), tách riêng tủ code mẫu. |
 | 🎯 **Điều phối Skill tự động** | AI tự chọn đúng quy trình của team (`get_skill` theo `when_to_use`) thay vì làm theo thói quen chung. |
 | 🚀 **Cài 1 lệnh cho 6 ứng dụng AI** | `uvx ... install` tự thêm vào **Claude Code, Antigravity, Cursor, VS Code, Claude Desktop, Codex** (dùng được cả offline). |
 | 👥 **Dùng chung LAN & Duyệt đề xuất** | Bật `--lan` chia sẻ cả phòng ban qua 1 link HTTP; ai cũng gửi được đề xuất (`propose_knowledge`), quản trị duyệt (`review_knowledge`). |
@@ -110,7 +110,7 @@ Biết rõ tài liệu/skill nào hay được tra cứu nhất và câu hỏi n
 | **Hoạt động** | Xu hướng 14 ngày gần nhất, khung giờ dùng trong tuần |
 | **Tài liệu** | Dùng nhiều nhất, hay hiện ra nhưng không ai mở, mức dùng theo thư mục, chưa dùng tới, quá 90 ngày chưa kiểm chứng |
 | **Skill và công cụ** | Skill dùng nhiều nhất, tỷ trọng từng công cụ, skill và công cụ chưa dùng tới |
-| **Câu hỏi** | Tìm xong không mở tài liệu nào, việc chưa khớp rõ skill nào, câu hỏi không ra kết quả |
+| **Câu hỏi** | Tìm xong không mở tài liệu qua MCP, việc chưa khớp rõ skill nào, câu hỏi không ra kết quả |
 
 **Cách đọc:** số kèm dấu ⚠ trên menu là số điểm cần điều chỉnh của phần đó. Thẻ tỷ lệ có dấu ⚠ khi thấp hơn mức tốt: 60% với tài liệu, 80% với skill.
 
@@ -165,8 +165,7 @@ AI tự gọi các công cụ này, bạn không cần nhớ tên:
 |---|---|
 | `get_skill` | Chọn quy trình của team khớp với việc cần làm |
 | `search_knowledge` | Tìm trong kho, có dấu hay không dấu, tìm được cả code mẫu |
-| `get_chunk` · `read_document` | Đọc một mục · đọc cả tài liệu |
-| `get_related` | Xem các tài liệu liên quan |
+| `get_chunk` · `read_document` | Đọc một mục, kèm danh sách tài liệu liên quan · đọc cả tài liệu |
 | `list_catalog` | Xem danh mục tài liệu và skill |
 | `propose_knowledge` · `my_knowledge_requests` | Gửi đề xuất bổ sung kho · xem kết quả duyệt |
 | `review_knowledge` | Duyệt đề xuất, chỉ người quản trị có |

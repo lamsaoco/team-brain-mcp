@@ -33,7 +33,7 @@ Mọi thay đổi sẽ được `team-brain-mcp` tự động nhận diện và 
 ## 1. Cách tổ chức tài liệu hiệu quả
 - Mỗi chủ đề viết thành 1 file `.md` (tên file không dấu dạng `snake_case`, ví dụ `sql_standards.md`).
 - Chia nhỏ mục bằng `##` / `###` để công cụ tìm kiếm trích đúng đoạn cần đọc.
-- Gắn liên kết chéo bằng `[[tên_file_khác]]` (ví dụ [[example_skill]]) để kích hoạt duyệt đồ thị `get_related`.
+- Tài liệu cần đọc kèm thì khai trong `related_to` hoặc `depends_on`: `get_chunk` sẽ gợi ý chúng ở `see_also`. Nhắc tới tài liệu khác trong bài thì viết `[[tên_file_khác]]` (ví dụ [[example_skill]]).
 
 ## 2. Ví dụ khối code mẫu (tìm riêng qua `search_knowledge(code="sql")`)
 ```sql
@@ -66,7 +66,7 @@ _STARTER_INSTRUCTIONS = """\
 TeamBrain = kho tri thức và bộ quy trình (skills) nội bộ đã được kiểm chứng của team. Luôn ưu tiên tra cứu tại đây trước khi đoán.
 BẮT BUỘC:
 1. Trước khi thực hiện tác vụ chuyên môn (viết/review code, thiết kế, kiểm thử, triển khai), gọi get_skill(task="<mô tả ngắn>") và làm theo hướng dẫn trả về.
-2. Trước khi trả lời về kiến trúc, quy chuẩn, nghiệp vụ nội bộ, gọi search_knowledge → get_chunk / get_related (cần code mẫu thì gọi search_knowledge(code="any")).
+2. Trước khi trả lời về kiến trúc, quy chuẩn, nghiệp vụ nội bộ, gọi search_knowledge → get_chunk, đọc thêm tài liệu trong see_also nếu liên quan. Cần code mẫu thì gọi search_knowledge(code="any").
 3. Nếu kết quả tìm kiếm có recommended_skill, nạp skill đó bằng get_skill trước khi tiếp tục.
 4. Khi xác nhận được tri thức còn thiếu hoặc sai: đề nghị người dùng gửi bằng propose_knowledge. Chỉ sửa thẳng kho khi có review_knowledge (người dùng là quản trị kho).
 """

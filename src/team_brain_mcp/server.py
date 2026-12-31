@@ -32,7 +32,7 @@ DEFAULT_SERVER_INSTRUCTIONS = """\
 TeamBrain = the team's verified internal knowledge base and skills. Prefer it over memory or guesses.
 MANDATORY:
 1. Before starting any domain/project task (writing/reviewing code, schema/DDL, specs, configs, test plans, release steps) call get_skill(task="<one-line task>") and follow the returned skill. Tell the user which skill you applied.
-2. Before answering about internal architecture, rules, schemas, APIs or workflows, call search_knowledge, then get_chunk / read_document; before writing code call search_knowledge(code='sql') (or 'xml', 'any') to copy a proven snippet; linked docs via get_related.
+2. Before answering about internal architecture, rules, schemas, APIs or workflows, call search_knowledge, then get_chunk / read_document; before writing code call search_knowledge(code='sql') (or 'xml', 'any') to copy a proven snippet. Results of get_chunk list linked documents in see_also: read those that touch your task.
 3. Only after checking TeamBrain, verify against live systems or other tools.
 4. If a search result carries recommended_skill, load it with get_skill before continuing.
 5. When you confirm knowledge that TeamBrain lacks or has wrong, offer to send it with propose_knowledge. Never edit the knowledge files yourself unless review_knowledge is available (= this user is the keeper)."""
@@ -131,16 +131,19 @@ _outbox: outbox.Outbox | None = None
 
 
 def _configure_roles(transport: str, admin: bool) -> None:
-    """Set the mode and hide the review tool from everybody but a keeper on a local (stdio) server."""
+    """Set the mode; a keeper on a local (stdio) server reviews requests, everybody else sends them."""
     global _shared_mode, _keeper_mode
     _shared_mode = transport != "stdio"
     # The HTTP server has no login, so it never exposes the review tool, whatever the flag says.
     _keeper_mode = admin and not _shared_mode
-    if not _keeper_mode and hasattr(mcp, "remove_tool"):
-        try:
-            mcp.remove_tool("review_knowledge")
-        except Exception:
-            pass
+    # The keeper edits the knowledge base directly, so sending requests is of no use there.
+    unneeded = ("propose_knowledge", "my_knowledge_requests") if _keeper_mode else ("review_knowledge",)
+    if hasattr(mcp, "remove_tool"):
+        for name in unneeded:
+            try:
+                mcp.remove_tool(name)
+            except Exception:
+                pass
 
 
 def _configure_outbox(active_dir: Path) -> None:
@@ -503,8 +506,8 @@ def search_knowledge(
 
     Use before answering or coding anything about internal architecture, tables, views, APIs,
     workflows, layouts, testing or project conventions. Accepts Vietnamese with or without
-    accents (e.g. 'quy tac partition'). Then read full sections with get_chunk or linked docs
-    with get_related. When the result contains recommended_skill, load it with get_skill.
+    accents (e.g. 'quy tac partition'). Then read full sections with get_chunk.
+    When the result contains recommended_skill, load it with get_skill.
     Before writing code, set code='sql' (or 'xml', 'any') to get verified snippets to copy.
 
     Matching is by words, not meaning: REWRITE everyday wording into the terms a document would
@@ -529,6 +532,7 @@ def search_knowledge(
         "search_knowledge",
         query=query,
         category=category,
+        tag=tag,
         hits=len(hits),
         top=list(dict.fromkeys(h["chunk_id"] for h in hits[:3])),
         recommended_skill=recommended["name"] if recommended else None,
@@ -536,7 +540,9 @@ def search_knowledge(
     # chunk_id already contains the document path; title, tags and score only cost tokens here.
     results = [{k: h[k] for k in ("chunk_id", "heading", "snippet")} for h in hits]
     payload: dict[str, Any] = {"count": len(results), "results": results}
-    if not hits:
+    if hits:
+        payload["next"] = "Snippets are cut. Read the section with get_chunk(chunk_id) before relying on it."
+    else:
         payload["hint"] = "No matching chunks found. Try broader keywords or call list_catalog()."
     if recommended:
         payload["recommended_skill"] = recommended
@@ -595,6 +601,7 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
     """Read one knowledge section in full, by a chunk_id returned from search_knowledge.
 
     Use after search_knowledge to read the exact section instead of the whole document.
+    see_also lists the linked documents: rules and gotchas to read before changing related things.
 
     Args:
         chunk_id: Exact chunk_id (e.g. 'knowledge_base/standards/partition_rules.md#quy-tac-viet-sql').
@@ -612,49 +619,11 @@ def get_chunk(chunk_id: str, context: int = 0) -> str:
             ensure_ascii=False,
             indent=2,
         )
-    # Prerequisites the author named explicitly; anything weaker is left to get_related.
+    # Only the documents the author named explicitly: mentions in the text would be noise.
     linked = [n for n in idx.related_docs(chunk["doc_id"]) if n["link"] in ("depends_on", "related_to")]
     if linked:
-        chunk["see_also"] = {n["doc_id"]: n["title"] for n in linked[:3]}
+        chunk["see_also"] = {n["doc_id"]: n["title"] for n in linked}
     return json.dumps(chunk, ensure_ascii=False, indent=2)
-
-
-@mcp.tool()
-def get_related(doc_id: str, max_depth: int = 1, limit: int = 10) -> str:
-    """List the documents most closely linked to a knowledge doc or skill, strongest link first.
-
-    Use when one document is not enough: to find prerequisite conventions, gotchas or
-    neighbouring modules before changing related tables, layouts or procedures.
-
-    Args:
-        doc_id: Full doc_id or unique filename stem (e.g. 'sql_reviewer').
-        max_depth: 1 = direct links; 2 to 4 also follow links of links.
-        limit: Maximum number of documents to return (1-50).
-    """
-    _log_usage("get_related", doc_id=doc_id)
-    idx = _get_indexer()
-    resolved = idx.resolve_doc_id(doc_id)
-    if resolved is None:
-        return _compact_json(
-            {
-                "error": f"Document '{doc_id}' not found.",
-                "hint": "Call list_catalog() to check valid doc_id values.",
-            }
-        )
-    found = idx.related_docs(resolved, max_depth=max_depth)
-    shown = found[: max(1, min(limit, 50))]
-    related = [
-        {"doc_id": n["doc_id"], "title": n["title"], "summary": _shorten(n["summary"], 160), "link": n["link"]}
-        for n in shown
-    ]
-    payload: dict[str, Any] = {"source_doc": resolved, "count": len(related), "total": len(found), "related": related}
-    if len(found) > len(shown):
-        payload["hint"] = "Weaker links are left out; raise limit to see them."
-    return _compact_json(payload)
-
-
-def _shorten(text: str, size: int) -> str:
-    return text if len(text) <= size else text[: size - 1].rstrip() + "…"
 
 
 @mcp.tool()
@@ -1037,31 +1006,26 @@ def gen_registration_sql(
 ) -> str:
     """Generate idempotent UP + REVERT SQL that registers a NEW BRAVO function and its NEW layouts.
 
-    Use instead of hand-writing INSERTs into dbo.b00command / b00module1 / b00layout / b00layoutdata.
-    Every layout is linted (errors stop generation) and packed like layout_encode. Scripts include
-    SET LOCAL search_path = dbo, public, WHERE NOT EXISTS guards, size/md5 checks, and a REVERT that
-    deletes only what was added. Not for editing existing layouts (deliver *_Original/*_New.xml).
-    Returns JSON: files {name: sql}, run_order, layouts (sizes, md5), warnings, notes.
-    With out_dir the scripts are written there and files lists only their paths. Otherwise save them.
-    Add the package's running number to their names.
+    Use instead of hand-writing INSERTs into b00command / b00module1 / b00layout / b00layoutdata; not
+    for editing existing layouts. Layouts are linted first, errors stop generation. Returns files
+    {name: sql} (paths only with out_dir), run_order, warnings, notes. Save the files and put the
+    package's running number in front of their names.
 
     Args:
-        command_key: New command key / formname, e.g. 'REP05_MyReport', 'EDIT_MyCat'.
-        screen_type: explorer | editor | report | uspcaller | wizard | dashboard (sets dllname/classname).
-        texts: Names in 6 languages: {vi, en, fr, ja, zh, ko} - all required.
-        user_id: b00user id for createdby/modifiedby of layouts (required when layouts are given).
-        layouts: [{layoutname: '<DataSource>'|'Layout1'|<sublayout>, path: str, istemplate?: int}];
-            path = absolute path of the XML file; give xml (the text) instead when there is no file.
-            istemplate defaults to 3 for <DataSource>, 0 for Layout1, 4 otherwise.
-        ctorargs: Required for explorer/editor (e.g. 'TemplateName=CatEditor;'); report '' and
-            uspcaller 'Mode=UspCaller;' by default.
-        module_id: Optional dbo.b00module1 moduleid (e.g. 4 = Accounting); omitted = no b00module1 row.
-        parent_id: Command group (1592 FUNC_OTHER, 1546 FUNC_ASSET, 1547 FUNC_IVN, 129 FUNC_SYSTEM).
-        custom_flags: b00command.customflags (verified sample: 32768).
-        category_flags: b00command.categoryflags (verified sample: 1 = Accounting).
-        register_command: False = only the layout scripts (command already exists).
-        author: Optional name for the header comment.
-        out_dir: Existing folder (absolute path) to write the .sql files to.
+        command_key: New command key / formname, e.g. 'REP05_MyReport'.
+        screen_type: explorer | editor | report | uspcaller | wizard | dashboard.
+        texts: Names in 6 languages, all required: {vi, en, fr, ja, zh, ko}.
+        user_id: b00user id; required with layouts.
+        layouts: [{layoutname: '<DataSource>'|'Layout1'|<sublayout>, path: absolute XML path (or xml: text),
+            istemplate?: default 3 for <DataSource>, 0 for Layout1, else 4}].
+        ctorargs: Required for explorer/editor, e.g. 'TemplateName=CatEditor;'.
+        module_id: b00module1 moduleid (e.g. 4 = Accounting); omitted = no menu module row.
+        parent_id: Command group: 1592 FUNC_OTHER, 1546 FUNC_ASSET, 1547 FUNC_IVN, 129 FUNC_SYSTEM.
+        custom_flags: b00command.customflags.
+        category_flags: b00command.categoryflags (1 = Accounting).
+        register_command: False = layout scripts only.
+        author: Name for the header comment.
+        out_dir: Existing folder (absolute path) for the .sql files.
         overwrite: Replace existing files in out_dir.
     """
     _log_usage(
@@ -1168,13 +1132,30 @@ from team_brain_mcp.cli import (
 )
 
 
+# (content of the knowledge base, task) -> skill it gets; the page asks the same for each of its periods.
+_routed: dict[tuple[str, str], str] = {}
+
+
 def _build_stats(days: int = 30) -> dict[str, Any]:
     from team_brain_mcp import dashboard
 
     active_dir = get_default_syncer().active_dir
+    route = None
+    listings: set[str] = set()
     try:
         idx = _get_indexer()
         catalog = idx.list_catalog()
+        listings = idx.listing_ids()
+
+        content = idx.get_state("dir_hash") or ""
+
+        def route(task: str) -> str:
+            key = (content, task)
+            if key not in _routed:
+                matches = idx.find_skills(task, limit=4)
+                _routed[key] = matches[0]["name"] if _is_clear_skill_match(matches) else ""
+            return _routed[key]
+
     except Exception:
         catalog = []
     try:
@@ -1188,6 +1169,8 @@ def _build_stats(days: int = 30) -> dict[str, Any]:
         catalog=catalog,
         pending_contrib=pending,
         layout_tools=_should_enable_layout_tools(active_dir),
+        route=route,
+        listings=listings,
     )
 
 

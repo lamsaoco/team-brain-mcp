@@ -204,12 +204,35 @@ def test_get_skill_returns_candidates_when_unsure(srv: Indexer, monkeypatch: pyt
     assert set(listed) | set(out["other_skills"]) == {"sql-reviewer", "wizard-builder"}
 
 
+def test_get_chunk_lists_every_document_the_author_linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [f"rule_{n}" for n in range(5)]
+    for name in names:
+        _write(tmp_path / "knowledge_base" / f"{name}.md", f"---\ntitle: {name}\n---\n\n# {name}\n\nNội dung.\n")
+    _write(
+        tmp_path / "knowledge_base" / "main_doc.md",
+        f"---\ntitle: Bài chính\nrelated_to: [{', '.join(names)}]\n---\n\n# Bài chính\n\n## Mục một\nNội dung cần đọc.\n",
+    )
+    indexer = Indexer(db_path=":memory:")
+    indexer.rebuild(tmp_path, dir_hash="links")
+    monkeypatch.setattr(server, "_indexer", indexer)
+    monkeypatch.setattr(server, "_ensure_fresh_index", lambda force=False: None)
+    monkeypatch.setenv("KB_USAGE_LOG", "0")
+    try:
+        hit = next(h for h in indexer.search_chunks("nội dung cần đọc") if "main_doc" in h["doc_id"])
+        shown = json.loads(server.get_chunk(hit["chunk_id"]))["see_also"]
+        assert set(shown) == {f"knowledge_base/{name}.md" for name in names}
+    finally:
+        indexer.close()
+
+
 def test_search_and_catalog_outputs_are_compact(srv: Indexer) -> None:
     raw = server.search_knowledge("wizard GETJSONDATA")
     assert "\n" not in raw
     hit = json.loads(raw)["results"][0]
     assert set(hit) == {"chunk_id", "heading", "snippet"}
     assert json.loads(server.get_chunk(hit["chunk_id"]))["chunk_id"] == hit["chunk_id"]
+
+    assert "get_chunk" in json.loads(raw)["next"]
 
     documents = json.loads(server.list_catalog())["documents"]
     for folder, items in documents.items():

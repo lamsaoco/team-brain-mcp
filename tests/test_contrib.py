@@ -178,13 +178,14 @@ def test_own_notes_and_reminders(data: Path, monkeypatch) -> None:
     assert "unreviewed_notes" not in json.loads(server.search_knowledge("tính lương thưởng"))
 
 
-def test_review_tool_is_hidden_without_admin_and_over_http(monkeypatch) -> None:
+def test_each_role_gets_only_its_request_tools(monkeypatch) -> None:
     removed: list[str] = []
     monkeypatch.setattr(server.mcp, "remove_tool", removed.append)
     monkeypatch.setattr(server, "_shared_mode", False)
     monkeypatch.setattr(server, "_keeper_mode", False)
     server._configure_roles("stdio", admin=True)
-    assert server._keeper_mode and not removed
+    assert server._keeper_mode and removed == ["propose_knowledge", "my_knowledge_requests"]
+    removed.clear()
     server._configure_roles("streamable-http", admin=True)
     assert server._shared_mode and not server._keeper_mode and removed == ["review_knowledge"]
     server._configure_roles("stdio", admin=False)

@@ -140,6 +140,32 @@ def test_stats_do_not_look_better_than_they_are(tmp_path: Path) -> None:
     assert "đổi sang s2" in page and "Lượt tìm nào cũng có kết quả" not in page and "chỉ được ghi từ 28/12/2026" in page
 
 
+def test_only_what_still_needs_work_is_listed(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    rows = [
+        {"ts": "2026-12-28T09:00:00", "tool": "get_skill", "task": "debug duyet", "picked": ["s1", "s2"], "result": "loaded"},
+        {"ts": "2026-12-28T09:01:00", "tool": "get_skill", "task": "s2", "picked": ["s2"], "result": "loaded"},
+        {"ts": "2026-12-28T10:00:00", "tool": "get_skill", "task": "sua man hinh", "picked": ["s1", "s2"], "result": "candidates"},
+        {"ts": "2026-12-28T11:00:00", "tool": "get_skill", "task": "viec la", "picked": ["s1"], "result": "candidates"},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    catalog = [{"category": "knowledge_base", "doc_id": f"knowledge_base/a/{n}.md", "title": n} for n in ("one", "listing")]
+    today = {"debug duyet": "s2", "sua man hinh": "s1"}
+    s = dashboard.collect_stats(
+        tmp_path, log, days=0, catalog=catalog, route=lambda t: today.get(t, ""), listings={"knowledge_base/a/listing.md"}
+    )
+    # Judged with the skills of today: a wrong pick and a vague task that were fixed are done, the rest stays.
+    assert (s["skill_asked"], s["skill_clear"], s["skill_switched"]) == (3, 2, 0)
+    assert [v["text"] for v in s["vague_tasks"]] == ["viec la"]
+    assert [(p["skill"], p["was"]) for p in s["skill_picks"]] == [("s1", ""), ("s2", "s1")]
+    # A lookup listing is not an unused document.
+    assert [d["doc_id"] for d in s["unused_docs"]] == ["knowledge_base/a/one.md"] and s["listings_count"] == 1
+    # Tools for rare occasions are listed, but only the others are something to adjust.
+    assert {"gen_registration_sql", "list_catalog"} <= set(s["unused_tools"])
+    findings = " ".join(what for what, _, _ in dashboard._review(s)[1])
+    assert "list_catalog" in findings and "gen_registration_sql" not in findings and "1/1 tài liệu chưa dùng tới" in findings
+
+
 def test_render_dashboard_html_escapes_xss(tmp_path: Path) -> None:
     log_path = _write_sample_logs(tmp_path)
     stats = dashboard.collect_stats(tmp_path, log_path, days=0)

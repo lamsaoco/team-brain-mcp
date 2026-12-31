@@ -852,6 +852,10 @@ class Indexer:
             items.append(item)
         return items
 
+    def listing_ids(self) -> set[str]:
+        """Lookup listings (search_weight below 1): ranked low on purpose, read only for a raw lookup."""
+        return {str(r[0]) for r in self.conn.execute("SELECT doc_id FROM metadata WHERE search_weight < 1.0")}
+
     def find_skills(self, task: str, limit: int = 3) -> list[dict[str, Any]]:
         """Rank skills for a free-text task description.
 
@@ -1009,6 +1013,7 @@ class Indexer:
                 chunks_fts.tags AS fts_tags,
                 c.content,
                 snippet(chunks_fts, 6, '', '', '...', 24) AS snippet,
+                chunks_fts.rowid AS fts_rowid,
                 m.search_weight AS search_weight,
                 bm25(chunks_fts, 0.0, 0.0, 0.0, 2.5, 6.0, 3.0, 4.0, 3.5) AS raw_bm25
             FROM chunks_fts
@@ -1156,6 +1161,14 @@ class Indexer:
                 break
         if len(selected) < safe_limit and overflow:
             selected.extend(overflow[: safe_limit - len(selected)])
+        if selected:
+            # The best hit gets a longer excerpt (64 tokens is the FTS5 maximum): enough to judge it.
+            row = self.conn.execute(
+                "SELECT snippet(chunks_fts, 6, '', '', '...', 64) FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid = ?",
+                (or_q or and_q, next(r["fts_rowid"] for r in candidates if r["chunk_id"] == selected[0]["chunk_id"])),
+            ).fetchone()
+            if row and row[0]:
+                selected[0]["snippet"] = str(row[0])
         return selected[:safe_limit]
 
     def search_fts(self, query: str, limit: int = 5) -> list[dict[str, Any]]:

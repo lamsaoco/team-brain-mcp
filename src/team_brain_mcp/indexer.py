@@ -19,6 +19,7 @@ from team_brain_mcp.sync import DATA_SUBDIRS
 FRONTMATTER_RE = re.compile(r"^---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)", re.DOTALL)
 WIKILINK_RE = re.compile(r"\[\[([^\]|]+?)(?:\|[^\]]+?)?\]\]")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
+COLUMNS_RE = re.compile(r"^- Cột:\s*(.+?)\s*$", re.MULTILINE)
 FENCE_START_RE = re.compile(r"^```([A-Za-z0-9_+-]*)\s*$")
 TOKEN_RE = re.compile(r"[0-9A-Za-zÀ-ỹ_]+", re.UNICODE)
 
@@ -1170,6 +1171,35 @@ class Indexer:
             if row and row[0]:
                 selected[0]["snippet"] = str(row[0])
         return selected[:safe_limit]
+
+    def table_columns(self, query: str, limit: int = 2) -> list[dict[str, str]]:
+        """Column lists of the tables named exactly in the query, in the order they are named.
+
+        Reads the ``- Cột:`` line of listing sections headed ``### <table>`` or ``### <table> — <title>``.
+        Listings (search_weight < 1) rank low, so a normal search rarely shows them.
+        """
+        names = list(dict.fromkeys(t.lower() for t in TOKEN_RE.findall(query) if _is_technical_token(t)))
+        if not names:
+            return []
+        rows = self.conn.execute(
+            f"""
+            SELECT * FROM (
+                SELECT c.chunk_id, c.heading, c.content,
+                       LOWER(TRIM(substr(c.heading, 1, instr(c.heading || ' — ', ' — ') - 1))) AS name
+                FROM chunks c JOIN metadata m ON m.doc_id = c.doc_id
+                WHERE m.search_weight < 1.0
+            ) WHERE name IN ({",".join("?" for _ in names)})
+            """,
+            names,
+        ).fetchall()
+        found: dict[str, dict[str, str]] = {}
+        for row in rows:
+            if match := COLUMNS_RE.search(str(row["content"])):
+                found.setdefault(
+                    str(row["name"]),
+                    {"chunk_id": str(row["chunk_id"]), "table": str(row["heading"]), "columns": match.group(1)},
+                )
+        return [found[n] for n in names if n in found][:limit]
 
     def search_fts(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
         """Alias returning document/chunk matches for backward compatibility."""

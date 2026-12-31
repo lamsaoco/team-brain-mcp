@@ -1,3 +1,3 @@
 """On-premise Team Knowledge Base & Skills MCP server."""
 
-__version__ = "0.11.3"
+__version__ = "0.11.4"

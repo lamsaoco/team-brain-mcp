@@ -508,6 +508,7 @@ def search_knowledge(
     workflows, layouts, testing or project conventions. Accepts Vietnamese with or without
     accents (e.g. 'quy tac partition'). Then read full sections with get_chunk.
     When the result contains recommended_skill, load it with get_skill.
+    An exact table name in the query also returns table_columns, the full column list (max 2 tables).
     Before writing code, set code='sql' (or 'xml', 'any') to get verified snippets to copy.
 
     Matching is by words, not meaning: REWRITE everyday wording into the terms a document would
@@ -528,6 +529,7 @@ def search_knowledge(
         return _search_code(idx, query, code.strip().lower(), limit)
     hits = idx.search_chunks(query=query, category=category, tag=tag, limit=limit)
     recommended = _recommend_skill(idx, query) if category != "skills" else None
+    tables = idx.table_columns(query) if category != "skills" else []
     _log_usage(
         "search_knowledge",
         query=query,
@@ -535,11 +537,14 @@ def search_knowledge(
         tag=tag,
         hits=len(hits),
         top=list(dict.fromkeys(h["chunk_id"] for h in hits[:3])),
+        tables=len(tables) or None,
         recommended_skill=recommended["name"] if recommended else None,
     )
     # chunk_id already contains the document path; title, tags and score only cost tokens here.
     results = [{k: h[k] for k in ("chunk_id", "heading", "snippet")} for h in hits]
     payload: dict[str, Any] = {"count": len(results), "results": results}
+    if tables:
+        payload["table_columns"] = tables
     if hits:
         payload["next"] = "Snippets are cut. Read the section with get_chunk(chunk_id) before relying on it."
     else:

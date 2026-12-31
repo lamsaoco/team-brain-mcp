@@ -49,7 +49,7 @@ Khi mở LAN, xem thống kê ở `http://<SERVER>:8765/stats`, dữ liệu thô
 |---|---|---|
 | `get_skill` | `task` | Chọn quy trình khớp nhất, trả toàn văn kèm tài liệu liên quan |
 | `list_catalog` | `category?`, `tag?`, `detail=False` | Liệt kê tài liệu và skill |
-| `search_knowledge` | `query`, `category?`, `tag?`, `limit=5`, `code?` | Tìm theo từng mục, có dấu hay không dấu. Kèm `recommended_skill` khi khớp. `code="sql"` (hoặc `xml`, `any`…) trả về khối code mẫu |
+| `search_knowledge` | `query`, `category?`, `tag?`, `limit=5`, `code?` | Tìm theo từng mục, có dấu hay không dấu. Kèm `recommended_skill` khi khớp. Gõ đúng tên bảng thì kèm `table_columns`: đủ danh sách cột, tối đa 2 bảng. `code="sql"` (hoặc `xml`, `any`…) trả về khối code mẫu |
 | `get_chunk` | `chunk_id`, `context=0` | Đọc một mục, `context=1..3` để lấy thêm mục liền kề. Kèm `see_also`: các tài liệu mà bài đó khai trong `depends_on`, `related_to` |
 | `read_document` | `doc_id` | Đọc cả file |
 | `propose_knowledge` | `title`, `content`, `reason`, `target_doc`, `section?`, `old_text?`, `evidence?`, `author?` | Gửi đề xuất, không sửa kho. Tự che mật khẩu. Qua LAN bắt buộc `author`. Ẩn khi chạy với `--admin` |

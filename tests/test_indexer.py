@@ -442,6 +442,29 @@ def test_search_weight_ranks_listings_after_explanations(tmp_path: Path) -> None
     assert indexer.search_chunks("zebra crossing")[0]["doc_id"].endswith("broken.md")
 
 
+def test_table_columns_for_exact_table_names(tmp_path: Path) -> None:
+    kb = tmp_path / "knowledge_base"
+    kb.mkdir()
+    (kb / "tables.md").write_text(
+        "---\ntitle: Tables\nsearch_weight: 0.5\n---\n"
+        "### b20item — Items\n- Màn hình: `EDIT_Item`\n- Cột: id, code, name\n- Liên kết: none\n\n"
+        "### b20iteminfo\n- Cột: id, itemid\n\n### b20dept — Departments\n- Cột: id, deptcode\n\n"
+        "### b20empty — No column line\nText only.\n",
+        encoding="utf-8",
+    )
+    (kb / "guide.md").write_text("---\ntitle: Guide\n---\n### b20guide\n- Cột: not a listing\n", encoding="utf-8")
+    indexer = Indexer(":memory:")
+    indexer.rebuild(tmp_path)
+
+    found = indexer.table_columns("cột bảng dbo.B20Item")
+    assert [(t["table"], t["columns"]) for t in found] == [("b20item — Items", "id, code, name")]
+    assert indexer.get_chunk(found[0]["chunk_id"])
+    # At most two tables, in the order of the query; a partial name is not a match.
+    assert [t["columns"] for t in indexer.table_columns("b20dept b20iteminfo b20item")] == ["id, deptcode", "id, itemid"]
+    for query in ("b20ite", "b20empty", "b20guide", "items name code", ""):
+        assert indexer.table_columns(query) == []
+
+
 def test_simultaneous_searches_while_rebuilding(tmp_path: Path) -> None:
     """Regression: a connection shared by the HTTP worker threads raised sqlite3.InterfaceError."""
     from concurrent.futures import ThreadPoolExecutor
